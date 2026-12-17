@@ -221,7 +221,7 @@ label.cell:has(input:checked) .ck{opacity:1}
 .prog i{display:block;height:100%;background:#fff;width:0;transition:width .2s}
 .onb{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;flex:1;scrollbar-width:none}
 .onb::-webkit-scrollbar{display:none}
-.onb>section{flex:0 0 100%;scroll-snap-align:start;padding:8px 24px 0;display:flex;flex-direction:column}
+.onb>section{flex:0 0 100%;scroll-snap-align:start;padding:8px 24px 0;display:flex;flex-direction:column;text-align:center}
 .onb .ill-ph{flex:1;max-height:400px;margin-bottom:28px}
 .onb h2{font-size:28px;font-weight:700;margin:0 0 8px;letter-spacing:.36px}
 .onb p{font-size:17px;color:var(--lbl2);margin:0}
@@ -622,7 +622,8 @@ function needAuth(what,act){
   return true;
 }
 function afterAuth(isNew){if(isNew)mail('welcome');save();enterMap()}
-function enterMap(){if(!st.loc)return root('locprimer');toMap();
+function enterMap(){toMap();if(!st.loc){const fin=v=>{st.loc=v;save();toMap();runPending()};return setTimeout(()=>dlg('Allow “Adoptit” to use your location?','We use your location to show drains near you on the map.',[{t:'Allow While Using App',f:()=>fin('on')},{t:'Allow Once',f:()=>fin('on')},{t:'Don’t Allow',f:()=>fin('off')}]),450)}runPending()}
+function runPending(){
   if(pendingAct){const a=pendingAct;pendingAct=null;flyTo(a.id);setTimeout(()=>openSheet(a.id),300)}}
 function flyTo(id){const d=byId[id];if(d&&mapReady)map.flyTo({center:[d[1],d[2]-0.0005],zoom:Math.max(map.getZoom(),17)})}
 
@@ -676,7 +677,7 @@ function DH(id){const d=byId[id],m=st.mine[id];const name=m?m.name:'Storm Drain'
   return `<div class="dh">${m?`<img class="dhp" data-view="${esc(name)}" src="${imgSrc(m.photo)}" alt="Drain photo">`:''}<div style="flex:1"><div class="dhn">${esc(name)}</div><div class="dhr"><span class="k">Drain ID</span><span class="mono">${esc(id)}</span></div><div class="dhr"><span class="k">Address</span><span>${esc(d[3])}</span></div></div></div>`}
 /* ---------- splash / onboarding / auth ---------- */
 P.splash=el=>{el.className+=' splash';el.innerHTML=`${LOGO_PH}<h1>Adoptit</h1><div class="prog"><i id="pg"></i></div>`};
-const OB=[['Why drains matter','Storm drains carry rain straight to our rivers and lakes. When they clog, streets flood.'],['Adopt one near you','Pick a drain on the map, give it a name, and it’s yours to look after.'],['Clean it, log it','Clear leaves and trash before a storm and log what you removed. Every pound counts.']];
+const OB=[['Why drains matter','Storm drains carry rain straight to our rivers and lakes. When they clog, streets flood.'],['Adopt and look after it','Pick a drain, give it a name, clear it before storms, and log what you removed.'],['Find drains near you','Next, we’ll ask for your location to show drains around you on the map. We never share it.']];
 P.onboarding=el=>{
   el.className+=' white';
   el.innerHTML=`${nav('',{clear:true,r:{t:'Skip',a:'skip'}})}<div class="onb" id="onb">${OB.map(o=>`<section>${ILL_PH('Illustration')}<h2>${o[0]}</h2><p>${o[1]}</p></section>`).join('')}</div>
@@ -685,15 +686,6 @@ P.onboarding=el=>{
   sc.addEventListener('scroll',()=>{const i=idx();$$('.dots i',el).forEach((d,k)=>d.classList.toggle('on',k===i));$('#obn',el).textContent=i===2?'Get Started':'Continue'});
   const done=()=>{st.onb=true;save();root('welcome')};
   bind(el,{skip:done,next:()=>{const i=idx();if(i>=2)done();else sc.scrollTo({left:(i+1)*sc.clientWidth,behavior:'smooth'})}});
-};
-P.locprimer=el=>{
-  el.className+=' white';
-  el.innerHTML=`${nav('',{clear:true})}<div class="body pad center" style="display:flex;flex-direction:column;justify-content:center">
-  <div class="hero-ic" style="background:var(--tintBg);color:var(--tint)">${I.loc}</div>
-  <h2 class="big">Find drains near you</h2><p class="sub" style="font-size:17px;margin:0 12px">We use your location to show drains near you. We never share it.</p></div>
-  <div class="foot"><button class="btn" data-a="allow">Allow Location</button><button class="btn plain" data-a="no">Not Now</button></div>`;
-  const fin=v=>{st.loc=v;save();enterMap()};
-  bind(el,{allow:()=>dlg('Allow “Adoptit” to use your location?','We use your location to show drains near you.',[{t:'Allow While Using App',f:()=>fin('on')},{t:'Allow Once',f:()=>fin('on')},{t:'Don’t Allow',f:()=>fin('off')}]),no:()=>fin('off')});
 };
 P.welcome=(el,a)=>{
   el.className+=' white';
@@ -1015,7 +1007,7 @@ P.legal=(el,a)=>{el.innerHTML=`${nav(a.t,{back:true})}<div class="body pad"><p c
 
 /* ---------- prototype panel (not part of the app) ---------- */
 const demo=$('#demo');
-const SCREENS=[['splash','Splash'],['onboarding','Onboarding'],['locprimer','Location'],['welcome','Welcome'],['signup','Sign Up'],['signin','Sign In'],['map','Map'],['mydrains','My Drains'],['profile','Profile']];
+const SCREENS=[['splash','Splash'],['onboarding','Onboarding'],['welcome','Welcome'],['signup','Sign Up'],['signin','Sign In'],['map','Map'],['mydrains','My Drains'],['profile','Profile']];
 const OPTS=[['offline','No internet connection'],['phoneReq','Phone required (Apple / Google sign-in)'],['aiFail','AI can’t spot a drain in photos'],['race','Next adopt: someone was faster'],['fail311','311 is not responding'],['suspended','Account suspended (on sign-in)']];
 function renderDemoCur(){const c=$('#dcur');if(c)c.textContent=cur||'map'}
 function renderDemo(){
