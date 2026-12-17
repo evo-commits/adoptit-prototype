@@ -285,7 +285,7 @@ h2.big{font-size:28px;font-weight:700;margin:0 0 8px;letter-spacing:.36px;line-h
 .tfs .fld .cell{background:#f2f2f7;border-radius:12px;min-height:58px;justify-content:center;padding:8px 14px}
 .tfs .fld.bad .cell{box-shadow:inset 0 0 0 1.5px var(--red)}
 .tfs .fld.bad label.lb{color:var(--lbl2)}
-.hint2{color:var(--lbl2);font-size:13px;margin:-4px 2px 14px}
+.hint2{color:var(--lbl2);font-size:13px;margin:-4px 2px 14px;text-align:center}
 .termrow{padding:10px 2px!important;gap:12px!important;font-size:15px;background:transparent!important}
 .otpw{justify-content:center!important;margin:8px 0!important}
 .otpw i{background:#f2f2f7!important;box-shadow:none!important}
@@ -689,14 +689,13 @@ P.onboarding=el=>{
 };
 P.welcome=(el,a)=>{
   el.className+=' white';
-  el.innerHTML=`${nav('',{clear:true,back:!!a.modal})}
+  el.innerHTML=`${nav('',{clear:true,back:!!a.modal,r:a.modal?null:{t:'Skip',a:'skip'}})}
   <div class="body pad center" style="display:flex;flex-direction:column;justify-content:center;color:var(--tint)">${LOGO_PH}<h2 class="big" style="color:#000;margin-top:20px">Adoptit</h2><p class="sub" style="font-size:17px;margin:0">Adopt a place in your city<br>and help take care of it.</p></div>
   <div class="foot" style="display:grid;gap:10px">
    <button class="btn black" data-a="apple">${I.apple}Sign in with Apple</button>
    <button class="btn white" data-a="google">${I.google}Continue with Google</button>
    <button class="btn" data-a="phone">${I.phone}Sign Up with Phone</button>
    <div class="center" style="font-size:15px;padding-top:4px">Already have an account? <button class="lnk" data-a="signin">Sign In</button></div>
-   ${a.modal?'':'<button class="btn plain" data-a="skip" style="height:36px">Skip for Now</button>'}
    <div class="center" style="font-size:12px;color:var(--lbl2)">By continuing you agree to the <button class="lnk" data-a="terms">Terms</button> and <button class="lnk" data-a="privacy">Privacy Policy</button>.</div>
   </div>`;
   bind(el,{apple:()=>provider('Apple'),google:()=>provider('Google'),phone:()=>go('signup'),signin:()=>go('signin'),skip:()=>{st.guest=true;save();enterMap()},terms:()=>go('legal',{t:'Terms of Use'}),privacy:()=>go('legal',{t:'Privacy Policy'})});
