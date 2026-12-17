@@ -728,20 +728,18 @@ P.complete=(el,a)=>{
 // sign up in 3 steps: name -> email -> phone + terms
 P.signup=(el,a)=>{
   const step=a.step||1,u=a.u||{};el.className+=' white';
-  const H={1:['What’s your name?','Use your real name. Other people won’t see it.'],2:['What’s your email?','We’ll send you reminders and updates about your drains.'],3:['Your phone number','We’ll text you a 6-digit code to confirm it. Message rates may apply.']}[step];
-  const body=step===1?`<div class="tfs">${F('first','First name',{req:1,ac:'given-name',val:u.first})}${F('last','Last name',{req:1,ac:'family-name',val:u.last})}</div>`
-    :step===2?`<div class="tfs">${F('email','Email',{req:1,type:'email',im:'email',ac:'email',ph:'name@example.com',val:u.email})}</div>`
+  const H={1:['Create your account','Your name stays private. We’ll email you reminders about your drains.'],2:['Your phone number','We’ll text you a 6-digit code to confirm it. Message rates may apply.']}[step];
+  const body=step===1?`<div class="tfs">${F('first','First name',{req:1,ac:'given-name',val:u.first})}${F('last','Last name',{req:1,ac:'family-name',val:u.last})}${F('email','Email',{req:1,type:'email',im:'email',ac:'email',ph:'name@example.com',val:u.email})}</div>`
     :`<div class="tfs">${F('phone','Mobile phone',{req:1,type:'tel',im:'tel',ac:'tel-national',ph:'(415) 555-0123',pre:'+1',val:u.phone?fmtPhone(u.phone):''})}</div>${TERMS('terms')}`;
-  el.innerHTML=`${nav(`Step ${step} of 3`,{back:true})}<form class="body pad" novalidate>${AH(H[0],H[1])}${body}</form><div class="foot"><button class="btn" data-a="next">${step===3?'Send Code':'Continue'}</button></div>`;
-  autoFocus(el,step===1?'first':step===2?'email':'phone');
-  if(step===3){maskPhone($('#i-phone',el));gate(el,'next',()=>$('#i-terms',el).checked&&digits(val(el,'phone')).length===10)}
-  else gate(el,'next',()=>step===1?val(el,'first').trim()&&val(el,'last').trim():val(el,'email').trim().length>3);
+  el.innerHTML=`${nav(`Step ${step} of 2`,{back:true})}<form class="body pad" novalidate>${AH(H[0],H[1])}${body}</form><div class="foot"><button class="btn" data-a="next">${step===2?'Send Code':'Continue'}</button></div>`;
+  autoFocus(el,step===1?'first':'phone');
+  if(step===2){maskPhone($('#i-phone',el));gate(el,'next',()=>$('#i-terms',el).checked&&digits(val(el,'phone')).length===10)}
+  else gate(el,'next',()=>val(el,'first').trim()&&val(el,'last').trim()&&val(el,'email').trim().length>3);
   bind(el,{...legal,next:()=>{
     const v=i=>val(el,i).trim();let ok=true;const E=(k,m)=>{setErr(el,k,m);if(m)ok=false};
-    if(step===1){E('first',vName(v('first'))?'':'Please enter your first name');E('last',vName(v('last'))?'':'Please enter your last name');if(ok)go('signup',{step:2,u:{...u,first:v('first'),last:v('last')}});return}
-    if(step===2){E('email',vEmail(v('email'))?'':'Enter a valid email');if(!ok)return;
+    if(step===1){E('first',vName(v('first'))?'':'Please enter your first name');E('last',vName(v('last'))?'':'Please enter your last name');E('email',vEmail(v('email'))?'':'Enter a valid email');if(!ok)return;
       if(/^google@/i.test(v('email')))return dlg('Email Linked to Google','This email is linked to your Google account. Continue with Google?',[{t:'Cancel'},{t:'Continue',s:'b',f:()=>provider('Google')}]);
-      go('signup',{step:3,u:{...u,email:v('email')}});return}
+      go('signup',{step:2,u:{...u,first:v('first'),last:v('last'),email:v('email')}});return}
     E('phone',vPhone(v('phone'))?'':'Enter a valid US phone number');if(!ok)return;
     if(digits(v('phone'))===DEMO_PHONE)return dlg('Number Already Registered','This number already has an account. Sign in instead?',[{t:'Cancel'},{t:'Sign In',s:'b',f:()=>go('signin',{phone:DEMO_PHONE})}]);
     go('otp',{phone:digits(v('phone')),mode:'signup',user:{...u,phone:digits(v('phone')),provider:'phone'}});
