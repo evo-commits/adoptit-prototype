@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Adoptit prototype</title>
+<meta name="claude:search" content="Clickable iPhone app prototype for adopting storm drains in San Francisco. A volunteer browses a full-screen street map of drains, adopts one, names it, logs surveys with before and after photos, and reports problems to 311. Native iOS look with a tab bar, bottom sheets, grouped lists and a side panel for switching demo states.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
+<style>
+[hidden]{display:none!important}
+:root{--tint:#13764a;--tintP:#0e5c39;--tintBg:rgba(19,118,74,.12);--blue:#2563c9;--red:#ff3b30;--lbl:#000;--lbl2:rgba(60,60,67,.6);--lbl3:rgba(60,60,67,.3);--sep:rgba(60,60,67,.29);--fill:rgba(118,118,128,.12);--gbg:#f2f2f7;--st:54px;--sb:34px;--outer:#e6e7ea}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--outer);font:17px/1.29 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;letter-spacing:-.41px;overflow:hidden;-webkit-font-smoothing:antialiased;color:#000}
+button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* device */
+#wrap{height:100%;display:flex;justify-content:center;align-items:center;gap:32px}
+#scaler{width:393px;height:852px;flex:none;position:relative}
+#device{position:absolute;left:0;top:0;width:393px;height:852px;transform-origin:0 0}
+#phone{position:absolute;inset:0;background:#fff;overflow:clip;border-radius:55px;box-shadow:0 0 0 11px #1b1b1d,0 0 0 13px #3a3a3c,0 30px 80px rgba(0,0,0,.35);isolation:isolate}
+#sbar{position:absolute;top:0;left:0;right:0;height:54px;z-index:90;display:flex;justify-content:space-between;align-items:center;padding:0 34px 0 52px;font-weight:600;font-size:17px;pointer-events:none;color:#000}
+#sbar.light{color:#fff}
+#sbar svg{height:12px}
+#island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:125px;height:37px;border-radius:20px;background:#000;z-index:91}
+#hind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:139px;height:5px;border-radius:3px;background:#000;z-index:91;pointer-events:none}
+#hind.light{background:#fff}
+@media(max-width:600px){
+ #wrap{display:block}#scaler,#device{width:100%;height:100%;position:static;transform:none!important}
+ #phone{border-radius:0;box-shadow:none;position:fixed;inset:0}
+ #sbar,#island,#hind{display:none}
+ :root{--st:env(safe-area-inset-top,20px);--sb:env(safe-area-inset-bottom,0px)}
+}
+#map{position:absolute;inset:0}
+.maplibregl-ctrl-bottom-left{bottom:calc(var(--sb) + 52px)}
+.maplibregl-ctrl-attrib{font-size:10px}
+/* stack & pages */
+#stack{position:absolute;inset:0;pointer-events:none;z-index:30}
+.page{position:absolute;inset:0;background:var(--gbg);pointer-events:auto;display:flex;flex-direction:column;animation:push .35s cubic-bezier(.2,.8,.2,1)}
+.page.white{background:#fff}
+.page.root,.page.tab{animation:none}
+.page.modal{animation:modal .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes push{from{transform:translateX(100%)}}
+@keyframes modal{from{transform:translateY(100%)}}
+.nav{flex:none;padding-top:var(--st);background:rgba(249,249,249,.94);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep)}
+.nav .bar{height:44px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 8px}
+.nav .t{font-weight:600;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.nav .l{justify-self:start}.nav .r{justify-self:end}
+.nb{color:var(--tint);display:flex;align-items:center;gap:2px;min-height:44px;padding:0 8px;font-size:17px}
+.nb.bold{font-weight:600}
+.nb svg{width:13px;height:21px}
+.nb[disabled]{color:var(--lbl3)}
+.nav.clear{background:transparent;border:0;backdrop-filter:none}
+.large{font-size:34px;font-weight:700;letter-spacing:.37px;padding:4px 16px 8px;line-height:1.2}
+.body{flex:1;overflow-y:auto;padding:0 0 32px}
+.body.pad{padding:16px 16px 32px}
+.foot{flex:none;padding:12px 16px calc(var(--sb) + 12px);background:var(--gbg)}
+.page.white .foot{background:#fff}
+/* buttons */
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:50px;border-radius:12px;background:var(--tint);color:#fff;font-weight:600;font-size:17px;padding:0 16px}
+.btn:active{opacity:.75}
+.btn.tinted{background:var(--tintBg);color:var(--tint)}
+.btn.gray{background:var(--fill);color:#000}
+.btn.plain{background:none;color:var(--tint);font-weight:400;height:44px}
+.btn.black{background:#000;color:#fff}
+.btn.white{background:#fff;color:#000;border:.5px solid #c7c7cc}
+.btn.red{background:none;color:var(--red);font-weight:400}
+.btn[disabled]{opacity:.4}
+.btn svg{width:19px;height:19px}
+.btn.sm{height:34px;border-radius:17px;font-size:15px;width:auto;padding:0 14px}
+.lnk{color:var(--tint)}
+.btn[disabled]:not(:has(.spin)){background:#e5e5ea;color:#aeaeb2;opacity:1}
+.dh{display:flex;gap:14px;background:#fff;border-radius:12px;margin:16px 16px 0;padding:14px 16px;align-items:flex-start}
+.dhp{width:76px;height:76px;border-radius:10px;object-fit:cover;flex:none;cursor:zoom-in;background:var(--fill)}
+.dhn{font-size:20px;font-weight:600;margin-bottom:6px;line-height:1.2}
+.dhr{display:flex;gap:10px;font-size:15px;line-height:1.35;padding:2px 0}
+.dhr .k{color:var(--lbl2);width:92px;flex:none}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:14px;letter-spacing:0}
+.ps{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:4px 10px;border-radius:14px;letter-spacing:-.1px}
+.ps i{width:8px;height:8px;border-radius:50%}
+.s-a{background:#fff1dc;color:#a65300}.s-a i{background:#ff9500}
+.s-m{background:#dcf3e5;color:#0d6b37}.s-m i{background:#22a45d}
+.s-o{background:#e0edff;color:#0a58c2}.s-o i{background:#0a84ff}
+img[data-view]{cursor:zoom-in}
+/* grouped lists & forms */
+.sh{font-size:13px;color:var(--lbl2);text-transform:uppercase;padding:22px 32px 7px;letter-spacing:-.08px}
+.sf{font-size:13px;color:var(--lbl2);padding:7px 32px 0;letter-spacing:-.08px}
+.grp{background:#fff;border-radius:10px;margin:0 16px;overflow:hidden}
+.grp>*+*{box-shadow:inset 16px .5px 0 #fff,inset 0 .5px 0 var(--sep)}
+.cell{display:flex;align-items:center;gap:12px;min-height:44px;padding:11px 16px;width:100%;text-align:left;background:#fff}
+button.cell:active,label.cell:active{background:#e5e5ea}
+.grp .cell{background:transparent}
+.cell .t{flex:1}
+.cell .v{color:var(--lbl2)}
+.cell .chev{width:8px;height:13px;color:#c4c4c7;flex:none}
+.cell .ic{width:29px;height:29px;border-radius:7px;display:grid;place-items:center;color:#fff;flex:none}
+.cell .ic svg{width:18px;height:18px}
+.cell.red{color:var(--red)}
+.cell.center{justify-content:center}
+.cell.tintc{color:var(--tint)}
+.fld .cell{flex-direction:column;align-items:stretch;gap:2px;padding:8px 16px 9px}
+.fld label.cell{flex-direction:row;align-items:center;gap:12px;padding:11px 16px}
+.fld label.lb{font-size:13px;color:var(--lbl2);letter-spacing:-.08px;display:flex;gap:4px}
+.req{color:inherit;margin-left:1px}
+.optl{color:var(--lbl2);margin-left:auto}
+.in{width:100%;border:0;outline:0;background:none;font-size:17px;padding:2px 0;min-height:24px}
+.in::placeholder{color:#c4c4c7}
+textarea.in{min-height:76px;resize:none;line-height:1.3}
+.fld.bad label.lb{color:var(--red)}
+.err{color:var(--red);font-size:13px;letter-spacing:-.08px}
+.grp>.err,.fld>.err,.pf>.err{padding:0 16px 10px;box-shadow:none!important}
+.alert .bs:not(.row) button{flex:none}
+.reqnote{font-size:13px;color:var(--lbl2);padding:12px 32px 0}
+.chk{display:none}
+.mark{width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid #c4c4c7;display:grid;place-items:center}
+.mark svg{width:13px;height:13px;color:#fff;opacity:0}
+label.cell:has(input:checked) .mark{background:var(--tint);border-color:var(--tint)}
+label.cell:has(input:checked) .mark svg{opacity:1}
+.ck{width:18px;height:18px;color:var(--tint);opacity:0;flex:none}
+label.cell:has(input:checked) .ck{opacity:1}
+.pills{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
+.pill{height:36px;min-width:44px;padding:0 12px;border-radius:9px;background:var(--fill);font-size:15px;font-weight:500}
+.pill.on{background:var(--tint);color:#fff}
+.sw{appearance:none;width:51px;height:31px;border-radius:16px;background:rgba(120,120,128,.16);position:relative;transition:background .2s;flex:none;margin:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 3px 8px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.16)}
+.sw:checked{background:#34c759}.sw:checked::after{left:22px}
+.sw:disabled{opacity:.5}
+/* photos */
+.photos{display:grid;gap:10px;padding:12px 16px}
+.photos.two{grid-template-columns:1fr 1fr}
+.photos:not(.two) .pslot{aspect-ratio:16/9}
+.pslot{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:4/3;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--tint);width:100%;font-size:15px}
+.pslot svg{width:28px;height:28px}
+.pslot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pslot .x{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;z-index:2}
+.pslot .x svg{width:12px;height:12px}
+.pslot .flag{position:absolute;left:6px;bottom:6px;background:rgba(255,204,0,.95);color:#000;font-size:11px;font-weight:600;padding:2px 6px;border-radius:5px;z-index:2}
+.pslot .cap{position:absolute;left:8px;top:6px;font-size:12px;font-weight:600;color:var(--lbl2);z-index:1}
+.fld.bad .pslot{box-shadow:inset 0 0 0 1.5px var(--red)}
+.pf input[type=file]{display:none}
+/* map ui */
+.mtr{position:absolute;right:12px;bottom:calc(49px + var(--sb) + 16px);z-index:5;display:flex;flex-direction:column;gap:10px}
+.fbtn{position:absolute;right:12px;top:calc(var(--st) + 8px);z-index:5;display:flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:20px;background:rgba(255,255,255,.94);backdrop-filter:blur(20px);box-shadow:0 2px 10px rgba(0,0,0,.15);font-size:15px;font-weight:500;color:var(--lbl3)}
+.fbtn svg{width:20px;height:20px}
+.mgrp{background:rgba(255,255,255,.94);backdrop-filter:blur(20px);border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.15);display:flex;flex-direction:column;overflow:hidden}
+.mgrp button{width:48px;height:48px;display:grid;place-items:center;color:var(--tint)}
+.mgrp button+button{border-top:.5px solid var(--sep)}
+.mgrp button svg{width:22px;height:22px}
+.mgrp button.dim{color:var(--lbl3)}
+.legend{position:absolute;left:12px;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(20px);border-radius:12px;padding:9px 12px;font-size:14px;letter-spacing:-.1px;box-shadow:0 2px 10px rgba(0,0,0,.12);display:grid;gap:6px}
+.legend span{display:flex;align-items:center;gap:4px}
+.legend span{gap:8px}.legend i{width:16px;height:16px;border-radius:50%;display:inline-block;border:2px solid #fff;box-shadow:0 0 0 .5px rgba(0,0,0,.2)}
+.banner{position:absolute;left:12px;right:12px;z-index:6;background:rgba(255,255,255,.96);backdrop-filter:blur(20px);border-radius:12px;padding:8px 8px 8px 12px;font-size:15px;display:flex;gap:8px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.banner b{flex:1;font-weight:500}
+.banner.dark{background:rgba(30,30,30,.9);color:#fff}
+.empty-b{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);z-index:6;background:rgba(255,255,255,.96);border-radius:12px;padding:10px 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.15);white-space:nowrap}
+.me{width:22px;height:22px;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 10px rgba(0,122,255,.18),0 1px 4px rgba(0,0,0,.4)}
+/* tab bar */
+#tabs{position:absolute;left:0;right:0;bottom:0;z-index:40;background:rgba(249,249,249,.94);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--sep);display:flex;padding-bottom:var(--sb);height:calc(49px + var(--sb))}
+#tabs button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:500;color:#999;letter-spacing:.1px}
+#tabs button svg{width:26px;height:26px}
+#tabs button.on{color:var(--tint)}
+.badge-n{position:absolute;margin:-4px 0 0 22px;background:var(--red);color:#fff;font-size:11px;border-radius:9px;min-width:18px;height:18px;line-height:18px;padding:0 5px}
+/* sheet */
+#sheet{position:absolute;left:0;right:0;bottom:calc(49px + var(--sb));z-index:20;background:#fff;border-radius:14px 14px 0 0;box-shadow:0 -2px 20px rgba(0,0,0,.15);transform:translateY(130%);transition:transform .32s cubic-bezier(.2,.8,.2,1);padding:5px 16px 16px;max-height:72%;overflow-y:auto}
+#sheet.open{transform:none}
+.grab{width:36px;height:5px;border-radius:3px;background:#c7c7cc;margin:0 auto 10px;cursor:grab}
+.sh-top{display:flex;gap:12px;align-items:flex-start;position:relative}
+.sh-top .ph{width:84px;height:84px;cursor:zoom-in;border-radius:10px;object-fit:cover;flex:none;background:var(--fill)}
+.sh-top h3{margin:6px 0 0;font-size:24px;font-weight:700;letter-spacing:.35px;line-height:1.2}
+.sub{color:var(--lbl2);font-size:15px;letter-spacing:-.24px}
+.idc{display:inline-block;font:500 12px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:0;background:var(--fill);color:#3c3c43;padding:4px 6px;border-radius:5px}
+.tagl{font-size:13px;font-weight:600;letter-spacing:-.08px}
+.t-a{color:#636366}.t-m{color:var(--tint)}.t-o{color:var(--blue)}
+.xbtn{width:30px;height:30px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:#8a8a8e;flex:none}
+.xbtn svg{width:12px;height:12px}
+.stats{display:flex;gap:18px;font-size:15px;color:var(--lbl2);margin:14px 0}
+.stats b{color:#000;font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* alert & action sheet & hud */
+#dlg{position:absolute;inset:0;z-index:80;background:rgba(0,0,0,.2);display:none;align-items:center;justify-content:center}
+#dlg.open{display:flex}
+#dlg.as{align-items:flex-end;background:rgba(0,0,0,.35)}
+.alert{width:270px;border-radius:14px;background:rgba(242,242,242,.96);backdrop-filter:blur(30px);text-align:center;overflow:hidden;animation:pop .25s}
+@keyframes pop{from{transform:scale(1.15);opacity:0}}
+.alert .tx{padding:19px 16px 15px}
+.alert h3{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.alert p{margin:3px 0 0;font-size:13px;line-height:1.3;letter-spacing:-.08px}
+.alert .bs{display:flex;flex-direction:column}
+.alert .bs.row{flex-direction:row}
+.alert .bs button{flex:1;height:44px;border-top:.5px solid var(--sep);color:#007aff;font-size:17px}
+.alert .bs.row button+button{border-left:.5px solid var(--sep)}
+.alert .bs button.b{font-weight:600}
+.alert .bs button.d{color:var(--red)}
+.asheet{width:100%;padding:0 8px calc(var(--sb) + 8px);animation:modal .3s}
+.asheet .g{background:rgba(242,242,242,.97);backdrop-filter:blur(30px);border-radius:14px;overflow:hidden;margin-bottom:8px}
+.asheet .hdr{padding:14px 16px;text-align:center;font-size:13px;color:#8a8a8e;border-bottom:.5px solid var(--sep)}
+.asheet button{display:block;width:100%;height:57px;font-size:20px;color:#007aff;letter-spacing:.38px}
+.asheet .g button+button{border-top:.5px solid var(--sep)}
+.asheet .c{background:#fff;border-radius:14px;font-weight:600}
+.asheet button.d{color:var(--red)}
+#hud{position:absolute;left:50%;top:calc(var(--st) + 8px);transform:translate(-50%,-20px);z-index:85;background:rgba(255,255,255,.97);color:#000;padding:10px 18px;border-radius:22px;font-size:15px;font-weight:500;box-shadow:0 4px 20px rgba(0,0,0,.18);opacity:0;pointer-events:none;transition:all .25s;width:max-content;max-width:90%;text-align:center}
+#hud.on{opacity:1;transform:translate(-50%,0)}
+/* placeholders & misc */
+.logo-ph{width:96px;height:96px;border-radius:22px;border:2px dashed currentColor;display:grid;place-items:center;font-size:13px;font-weight:600;letter-spacing:1px;opacity:.75;margin:0 auto}
+.ill-ph{border-radius:20px;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#8e8e93;font-size:15px}
+.ill-ph svg{width:40px;height:40px}
+.splash{background:var(--tint);color:#fff;align-items:center;justify-content:center;text-align:center}
+.splash h1{font-size:28px;margin:18px 0 4px;font-weight:700}
+.prog{width:140px;height:4px;border-radius:2px;background:rgba(255,255,255,.3);margin:28px auto 0;overflow:hidden}
+.prog i{display:block;height:100%;background:#fff;width:0;transition:width .2s}
+.onb{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;flex:1;scrollbar-width:none}
+.onb::-webkit-scrollbar{display:none}
+.onb>section{flex:0 0 100%;scroll-snap-align:start;padding:8px 24px 0;display:flex;flex-direction:column}
+.onb .ill-ph{flex:1;max-height:400px;margin-bottom:28px}
+.onb h2{font-size:28px;font-weight:700;margin:0 0 8px;letter-spacing:.36px}
+.onb p{font-size:17px;color:var(--lbl2);margin:0}
+.dots{display:flex;gap:8px;justify-content:center;padding:18px 0 6px}
+.dots i{width:8px;height:8px;border-radius:4px;background:#d1d1d6}
+.dots i.on{background:var(--tint)}
+.center{text-align:center}
+.hero-ic{width:88px;height:88px;border-radius:50%;display:grid;place-items:center;margin:0 auto 22px}
+.hero-ic svg{width:44px;height:44px}
+h2.big{font-size:28px;font-weight:700;margin:0 0 8px;letter-spacing:.36px;line-height:1.15}
+.otpw{position:relative;display:flex;gap:8px;justify-content:center;margin:24px 0 8px}
+.otpw i{width:46px;height:56px;border-radius:10px;background:#fff;display:grid;place-items:center;font:600 26px/1 -apple-system,system-ui;font-style:normal;box-shadow:inset 0 0 0 1px #d1d1d6}
+.otpw i.cur{box-shadow:inset 0 0 0 2px var(--tint)}
+.otpw.bad i{box-shadow:inset 0 0 0 1.5px var(--red)}
+.otpw input{position:absolute;inset:0;opacity:0;font-size:16px}
+#f-code .err{text-align:center;padding:4px 0 0;font-size:15px}
+.avatar{width:60px;height:60px;border-radius:50%;background:#8e8e93;color:#fff;display:grid;place-items:center;font-weight:600;font-size:24px;flex:none}
+.hist-ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hist-ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag{font-size:13px;background:var(--fill);border-radius:6px;padding:3px 8px}
+.emptyst{text-align:center;padding:60px 32px;color:var(--lbl2)}
+.emptyst svg{width:56px;height:56px;color:#c7c7cc}
+.emptyst h3{color:#000;font-size:20px;margin:12px 0 6px}
+.viewer{background:#000}
+.viewer img{flex:1;object-fit:contain;width:100%;min-height:0}
+.spin{width:18px;height:18px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.card{background:#fff;border-radius:10px;margin:0 16px 12px;padding:14px 16px}
+.bignum{font-size:34px;font-weight:700;color:var(--tint);line-height:1.1}
+
+/* iOS keyboard mock (desktop frame only) */
+#kb{position:absolute;left:0;right:0;bottom:0;z-index:75;background:#d1d4db;padding:8px 3px calc(var(--sb) + 4px);transform:translateY(100%);transition:transform .25s cubic-bezier(.2,.8,.2,1);user-select:none;-webkit-user-select:none}
+#kb.on{transform:none}
+#kb .sug{height:36px;display:flex;align-items:center;justify-content:space-around;color:#000;font-size:16px;margin:-4px 0 6px;border-bottom:0}
+#kb .sug span{flex:1;text-align:center}
+#kb .sug span+span{border-left:1px solid #b5b8be}
+#kb .r{display:flex;justify-content:center;gap:6px;margin-bottom:11px;padding:0 3px}
+#kb .k{height:42px;flex:1;max-width:33px;border-radius:5px;background:#fff;box-shadow:0 1px 0 #898a8d;font-size:23px;display:grid;place-items:center;color:#000;font-weight:400;letter-spacing:0}
+#kb .k.f{background:#abb0ba;max-width:42px;flex:none;width:42px;font-size:16px}
+#kb .k.w{max-width:none;flex:none}
+#kb .k.sp{max-width:none;flex:1;font-size:16px}
+#kb .k.ret{background:#abb0ba;max-width:none;width:88px;flex:none;font-size:16px}
+#kb .k.ret.go{background:#007aff;color:#fff}
+#kb .k:active{background:#abb0ba}
+#kb .k.f:active{background:#fff}
+#kb .k svg{width:22px;height:22px}
+#kb .np{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:0 3px 4px}
+#kb .np .k{max-width:none;height:46px;flex-direction:column;display:flex;align-items:center;justify-content:center;font-size:25px;line-height:1}
+#kb .np .k small{font-size:10px;font-weight:600;letter-spacing:2px;margin-top:1px}
+#kb .np .k.e{background:transparent;box-shadow:none}
+#kb .bot{display:flex;justify-content:space-between;padding:8px 22px 0;color:#50555c}
+#kb .bot svg{width:26px;height:26px}
+@media(max-width:600px){#kb{display:none}}
+.page.kbon .foot{padding-bottom:10px}
+
+.ah h1{font-size:30px;font-weight:700;letter-spacing:.3px;margin:4px 0 8px;line-height:1.15}
+.ah p{color:var(--lbl2);font-size:17px;margin:0 0 26px;line-height:1.35}
+.tfs .fld{margin-bottom:12px}
+.tfs .fld .cell{background:#f2f2f7;border-radius:12px;min-height:58px;justify-content:center;padding:8px 14px}
+.tfs .fld.bad .cell{box-shadow:inset 0 0 0 1.5px var(--red)}
+.tfs .fld.bad label.lb{color:var(--lbl2)}
+.hint2{color:var(--lbl2);font-size:13px;margin:-4px 2px 14px}
+.termrow{padding:10px 2px!important;gap:12px!important;font-size:15px;background:transparent!important}
+.otpw{justify-content:flex-start!important;margin:8px 0!important}
+.otpw i{background:#f2f2f7!important;box-shadow:none!important}
+.otpw i.cur{box-shadow:inset 0 0 0 2px var(--tint)!important}
+.otpw.bad i{box-shadow:inset 0 0 0 1.5px var(--red)!important}
+#f-code .err{text-align:left!important}
+/* demo panel */
+#demo{width:320px;height:852px;max-height:calc(100vh - 32px);overflow-y:auto;background:#fff;border-radius:16px;padding:18px;font-size:13.5px;line-height:1.45;letter-spacing:0;color:#1c1c1e;box-shadow:0 4px 20px rgba(0,0,0,.06)}
+#demo h2{font-size:17px;margin:0 0 4px}
+#demo h4{margin:16px 0 6px;font-size:12px;color:#6c6c70;text-transform:uppercase;letter-spacing:.3px}
+#demo .dm{display:flex;flex-wrap:wrap;gap:6px}
+#demo button.d{border:1px solid #d1d1d6;border-radius:8px;min-height:32px;padding:0 10px;font-size:13px;font-weight:500}
+#demo label.t{display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer}
+#demo label.t input{width:16px;height:16px;accent-color:#13764a}
+#demo .mail{border:1px solid #e5e5ea;border-radius:8px;padding:8px;margin-bottom:6px}
+#demo .mail summary{cursor:pointer;font-weight:600}
+#demo .mail p{margin:6px 0 0;white-space:pre-line}
+#demo .note{color:#6c6c70}
+#demo kbd{font:600 12px ui-monospace,monospace;background:#f2f2f7;padding:1px 4px;border-radius:4px}
+#demoTab{display:none}
+@media(max-width:1000px){#demo{display:none;position:fixed;inset:0;width:auto;height:auto;max-height:none;border-radius:0;z-index:999}#demo.open{display:block}}
+@media(max-width:1000px) and (min-width:601px){#demoTab{display:block;position:fixed;right:12px;top:12px;z-index:100;background:#fff;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.15)}}
+@media(max-width:600px){#demoTab{display:block;position:fixed;right:0;top:50%;z-index:100;background:rgba(0,0,0,.55);color:#fff;border-radius:8px 0 0 8px;padding:10px 4px;font-size:11px;font-weight:600;writing-mode:vertical-rl}}
+#demo .close{float:right}
+@media(min-width:1001px){#demo .close{display:none}}
+</style>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>#demoTab,#demo{display:none!important}html,body{overscroll-behavior:none}</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="scaler"><div id="device">
+  <div id="phone">
+    <div id="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center"><svg viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.5c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 008 .7 10.4 10.4 0 00.8 3.6L2 4.9a8.6 8.6 0 016-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.6 6.6 0 008 4.3a6.6 6.6 0 00-4.6 1.8l1.2 1.3A4.8 4.8 0 018 6.1zm0 3.5l2.2-2.3a3 3 0 00-4.4 0z"/></svg><svg viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" opacity=".4"/></svg></span></div>
+    <div id="island"></div>
+    <div id="map"></div>
+    <div id="mapui"></div>
+    <div id="sheet" role="dialog" aria-label="Drain details"></div>
+    <nav id="tabs" aria-label="Tabs"></nav>
+    <div id="stack"></div>
+    <div id="dlg" role="dialog" aria-modal="true"></div>
+    <div id="hud" role="status"></div>
+    <div id="kb" aria-hidden="true"></div>
+    <div id="hind"></div>
+  </div>
+  </div></div>
+  <aside id="demo" aria-label="Prototype panel"></aside>
+</div>
+<button id="demoTab">Prototype panel</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+<script>
+{
+/* ---------- utilities ---------- */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+const fmtDate=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const lbsTxt=w=>w==='<1'?'less than 1 lb':w==='10+'?'10+ lbs':w==='1'?'1 lb':w+' lbs';
+const lbsNum=w=>w==='<1'?0.5:w==='10+'?10:+w;
+const fmtLbs=n=>(Math.round(n*10)/10)+' lbs';
+const fmtPhone=d=>{d=String(d).replace(/\D/g,'').replace(/^1(?=\d{10})/,'').slice(0,10);if(d.length<4)return d;if(d.length<7)return`(${d.slice(0,3)}) ${d.slice(3)}`;return`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`};
+const digits=s=>String(s||'').replace(/\D/g,'');
+const DEMO_PHONE='4155550123';
+
+/* ---------- device scaling (keeps 393x852 proportions) ---------- */
+function fit(){const s=Math.min(1,(innerHeight-32)/852);const sc=$('#scaler');if(innerWidth<=600){$('#device').style.transform='';return}
+  $('#device').style.transform=`scale(${s})`;sc.style.width=393*s+'px';sc.style.height=852*s+'px';window.__scale=s;map&&map.resize()}
+addEventListener('resize',fit);
+
+/* ---------- icons (SF Symbols-like) ---------- */
+const I={
+back:'<svg viewBox="0 0 13 21" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2L2.5 10.5 11 19"/></svg>',
+chev:'<svg class="chev" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5l5 5-5 5"/></svg>',
+close:'<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>',
+check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+map:'<svg viewBox="0 0 28 28" fill="currentColor"><path d="M10 4.5l8 3 6.4-2.6c.7-.3 1.6.2 1.6 1v15.4c0 .5-.3.9-.7 1.1L18 25.5l-8-3-6.4 2.6c-.7.3-1.6-.2-1.6-1V8.7c0-.5.3-.9.7-1.1z" opacity=".22"/><path d="M10 4.5l8 3 6.4-2.6c.7-.3 1.6.2 1.6 1v15.4c0 .5-.3.9-.7 1.1L18 25.5l-8-3-6.4 2.6c-.7.3-1.6-.2-1.6-1V8.7c0-.5.3-.9.7-1.1zM10 4.5v18M18 7.5v18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+heart:'<svg viewBox="0 0 28 28" fill="currentColor"><path d="M14 24s-10-6.2-10-13a5.5 5.5 0 0110-3.2A5.5 5.5 0 0124 11c0 6.8-10 13-10 13z"/></svg>',
+heartO:'<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 24s-10-6.2-10-13a5.5 5.5 0 0110-3.2A5.5 5.5 0 0124 11c0 6.8-10 13-10 13z"/></svg>',
+person:'<svg viewBox="0 0 28 28" fill="currentColor"><circle cx="14" cy="14" r="12" opacity=".22"/><circle cx="14" cy="11" r="4.5"/><path d="M6.5 21.5c1.6-3 4.3-4.5 7.5-4.5s5.9 1.5 7.5 4.5A11 11 0 0114 25a11 11 0 01-7.5-3.5z"/></svg>',
+loc:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.6 3.4L3.8 10.6c-.9.4-.7 1.7.3 1.8l7.2.7.7 7.2c.1 1 1.4 1.2 1.8.3l7.2-16.8c.3-.6-.3-1.2-.9-.9z"/></svg>',
+locO:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.6 3.4L3.8 10.6c-.9.4-.7 1.7.3 1.8l7.2.7.7 7.2c.1 1 1.4 1.2 1.8.3l7.2-16.8c.3-.6-.3-1.2-.9-.9z"/></svg>',
+layers:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg>',
+filter:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 9.5h9M9 12.5h6M10.8 15.5h2.4"/></svg>',
+cam:'<svg viewBox="0 0 28 28" fill="currentColor"><path d="M10.5 5h7l1.8 2.5H23a2.5 2.5 0 012.5 2.5v11a2.5 2.5 0 01-2.5 2.5H5A2.5 2.5 0 012.5 21V10A2.5 2.5 0 015 7.5h3.7z" opacity=".25"/><circle cx="14" cy="15" r="4.8"/></svg>',
+photo:'<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="22" height="18" rx="3"/><circle cx="10" cy="11" r="2"/><path d="M3.5 20l6-5.5 4.5 4 4-3.5 6.5 5.5"/></svg>',
+bell:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5a6 6 0 016 6v4.3l1.8 3c.4.7-.1 1.5-.9 1.5H5.1c-.8 0-1.3-.8-.9-1.5l1.8-3V8.5a6 6 0 016-6zM9.5 19h5a2.5 2.5 0 01-5 0z"/></svg>',
+share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8.5 10H6.5a1.5 1.5 0 00-1.5 1.5v8A1.5 1.5 0 006.5 21h11a1.5 1.5 0 001.5-1.5v-8a1.5 1.5 0 00-1.5-1.5h-2"/></svg>',
+dots:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg>',
+apple:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.2 1-4 2.5-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.5-4zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4z"/></svg>',
+google:'<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9c-.3 1.4-1 2.5-2.2 3.3v2.7h3.6c2-1.9 3.2-4.7 3.2-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8C3.9 20.6 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.8 14.2c-.2-.7-.4-1.4-.4-2.2s.1-1.5.4-2.2V7H2.1C1.4 8.5 1 10.2 1 12s.4 3.5 1.1 5z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2C17.5 2.1 15 1 12 1 7.7 1 3.9 3.4 2.1 7l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>',
+phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10.5 18.5h3"/></svg>',
+grate:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7.5 6v12M12 6v12M16.5 6v12"/></svg>',
+upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14"/></svg>',
+wifi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8.5a15 15 0 0120 0M5.5 12a10 10 0 0113 0M9 15.5a5 5 0 016 0M3 3l18 18"/></svg>',
+shield:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/></svg>',
+globe:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/></svg>',
+mail:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6.5A1.5 1.5 0 014.5 5h15A1.5 1.5 0 0121 6.5v.3l-9 5.6-9-5.6z"/><path d="M3 8.9l9 5.6 9-5.6v8.6a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5z"/></svg>',
+doc:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h8l5 5v13a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2zm7 1.5V8h4.5z"/></svg>',
+hand:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="4.5" r="2.2"/><path d="M9 8h6l-1 6 2 7.5h-2.5L12 16l-1.5 5.5H8L10 14z"/></svg>',
+info:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 110 20 10 10 0 010-20zm-1 8v8h2v-8zm1-4.2a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6z"/></svg>'
+};
+const LOGO_PH='<div class="logo-ph">LOGO</div>';
+const ILL_PH=t=>`<div class="ill-ph">${I.photo}<span>${esc(t)}</span></div>`;
+const phCache={};
+function ph(label){if(phCache[label])return phCache[label];
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><rect width="480" height="360" fill="#e5e5ea"/><g transform="translate(212 124)" fill="none" stroke="#aeaeb2" stroke-width="4" stroke-linejoin="round"><rect x="2" y="6" width="52" height="42" rx="7"/><circle cx="18" cy="21" r="5"/><path d="M4 44l15-13 10 9 9-8 14 12"/></g><text x="240" y="222" text-anchor="middle" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="22" fill="#8e8e93">${label}</text></svg>`;
+  return phCache[label]='data:image/svg+xml,'+encodeURIComponent(svg)}
+const imgSrc=s=>!s?'':s.startsWith('ph:')?ph(s.slice(3)):s;
+
+/* ---------- state ---------- */
+const KEY='adopt-drain-proto-v2';
+const defOpt={phoneReq:false,offline:false,aiFail:false,race:false,fail311:false,suspended:false,limit:10};
+const def=()=>({onb:false,loc:null,user:null,guest:false,mine:{},surveys:[],reports:[],subs:[],released:[],taken:[],emails:[],notif:{mail:true},demoSeeded:false,opt:{...defOpt}});
+// every page load starts as a first launch (splash, onboarding, sign-in), so reviewers always see the full flow
+let st=def();try{localStorage.removeItem(KEY);localStorage.removeItem('adopt-drain-proto-v1')}catch(e){}
+st.opt=Object.assign({...defOpt},st.opt);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){hud('Prototype storage is full')}};
+
+/* ---------- emails ---------- */
+const MAIL={
+welcome:v=>['Welcome to Adoptit','Thanks for joining! Pick a storm drain near you, give it a name, and keep it clear before the next storm.\n+ How to clean safely','Find a drain'],
+adopted:v=>[`Meet ${v.name}, your new drain`,`${v.name} (ID ${v.id}) is officially yours. Clear leaves and trash from the grate and curb, then submit a survey in the app.`,'Open my drain'],
+survey:v=>[`Nice work on ${v.name}!`,`You removed ${v.n} this time and ${v.total} overall. Every pound kept out of the drain helps the Bay.`,'Share your survey'],
+nudge:v=>['Ready for your first survey?',`${v.name} is waiting for you. A quick sweep takes about 10 minutes.`,'Start a survey'],
+rem30:v=>[`How’s ${v.name} doing?`,'It’s been a month since your last survey. A quick check before the next rain makes a big difference.','Start a survey'],
+rem60:v=>[`Still looking after ${v.name}?`,'We haven’t seen a survey in 2 months. If we don’t hear from you in 30 days, we’ll make the drain available to other neighbors.','Start a survey · Release drain'],
+auto:v=>[`${v.name} is now available`,'Since there were no surveys for 3 months, we released this drain so another neighbor can adopt it. You’re welcome to adopt it again anytime.','Find a drain'],
+released:v=>[`You released ${v.name}`,'Thanks for looking after it! Your survey history stays in your account.','Find another drain'],
+available:v=>['A drain you’re watching is available',`Drain ${v.id} near ${v.addr} is up for adoption. Grab it before someone else does!`,'Adopt now'],
+r311:v=>['Your 311 report was sent',`We sent your report about drain ${v.id} to 311. Reference number: ${v.ref}.`,'View report'],
+deleted:v=>['Your account has been deleted','Your account and personal data have been deleted, and your drains are now available to others. Thanks for helping keep our streets clean.','']
+};
+function mail(k,v={}){const[s,b,btn]=MAIL[k](v);st.emails.unshift({k,s,b,btn,at:Date.now()});st.emails=st.emails.slice(0,40);save();renderDemo()}
+
+/* ---------- HUD, alert, action sheet ---------- */
+let ht;function hud(m){const t=$('#hud');t.textContent=m;t.classList.add('on');clearTimeout(ht);ht=setTimeout(()=>t.classList.remove('on'),2200)}
+const D_=$('#dlg');
+function closeDlg(){D_.classList.remove('open','as');D_.innerHTML=''}
+// btns: {t, s:'b'(bold)|'d'(destructive)|'c'(cancel), f}
+function dlg(title,text,btns){
+  const row=btns.length===2&&btns.every(b=>b.t.length<14);
+  D_.className='open';D_.innerHTML=`<div class="alert" role="alertdialog"><div class="tx"><h3>${esc(title)}</h3>${text?`<p>${esc(text)}</p>`:''}</div><div class="bs ${row?'row':''}">${btns.map((b,i)=>`<button data-i="${i}" class="${b.s||''}">${esc(b.t)}</button>`).join('')}</div></div>`;
+  D_.onclick=e=>{const k=e.target.closest('[data-i]');if(!k)return;closeDlg();btns[k.dataset.i].f?.()};
+  $('button',D_).focus();
+}
+function actions(title,items){
+  D_.className='open as';D_.innerHTML=`<div class="asheet"><div class="g">${title?`<div class="hdr">${esc(title)}</div>`:''}${items.map((b,i)=>`<button data-i="${i}" class="${b.s||''}">${esc(b.t)}</button>`).join('')}</div><button class="c" style="display:block;width:100%;height:57px;font-size:20px;color:#007aff;font-weight:600;border-radius:14px;background:#fff" data-i="x">Cancel</button></div>`;
+  D_.onclick=e=>{if(e.target===D_)return closeDlg();const k=e.target.closest('[data-i]');if(!k)return;closeDlg();if(k.dataset.i!=='x')items[k.dataset.i].f?.()};
+}
+
+/* ---------- navigation ---------- */
+const stack=$('#stack');const P={};let cur='map';
+const TABPAGES=['mydrains','profile'];
+function mount(name,a={},mode){
+  const el=document.createElement('div');el.className='page'+(mode?' '+mode:'');el.dataset.name=name;
+  if(mode==='root'||mode==='tab')stack.innerHTML='';
+  stack.appendChild(el);P[name](el,a);cur=name;after();return el;
+}
+const go=(n,a)=>mount(n,a,'');
+const modal=(n,a)=>mount(n,a,'');
+const root=(n,a)=>mount(n,a,'root');
+function back(){stack.lastElementChild?.remove();const p=stack.lastElementChild;cur=p?p.dataset.name:'map';after()}
+function toMap(){stack.innerHTML='';cur='map';after();renderMapUI();refreshDrains();
+  if(st.loc==='on'&&!st.centered&&mapReady){st.centered=1;save();showMe();map.jumpTo({center:MOCK_LOC,zoom:15.6})}}
+function tab(n){closeSheet();if(n==='map')return toMap();mount(n,{},'tab')}
+function after(){window.__kbHide?.();
+  const showTabs=(cur==='map'||TABPAGES.includes(cur))&&(st.user||st.guest);
+  $('#tabs').hidden=!showTabs;renderTabs();
+  const dark=['splash','viewer'].includes(cur);$('#sbar').classList.toggle('light',dark);$('#hind').classList.toggle('light',dark);
+  renderDemoCur();checkEmpty();
+}
+function renderTabs(){const n=Object.keys(st.mine).length;const T=[['map','Map',I.map],['mydrains','My Drains',I.heart],['profile','Profile',I.person]];
+  $('#tabs').innerHTML=T.map(t=>`<button data-tab="${t[0]}" class="${cur===t[0]?'on':''}" aria-label="${t[1]}">${t[2]}${t[0]==='mydrains'&&n?`<span class="badge-n" style="background:var(--tint)">${n}</span>`:''}<span>${t[1]}</span></button>`).join('')}
+$('#stack').addEventListener('input',e=>{const f=e.target.closest('.fld');if(f&&f.classList.contains('bad')){f.classList.remove('bad');f.querySelector('.err')?.remove()}});
+$('#stack').addEventListener('change',e=>{const f=e.target.closest('.fld');if(f&&f.classList.contains('bad')&&e.target.type!=='file'){f.classList.remove('bad');f.querySelector('.err')?.remove()}});
+$('#phone').addEventListener('click',e=>{const im=e.target.closest('img[data-view]');if(!im)return;e.stopPropagation();go('viewer',{src:im.src,t:im.dataset.view.length>1?im.dataset.view:(im.alt||'Photo')})},true);
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)tab(b.dataset.tab)});
+// nav bar: left: {back:true}|{cancel:true}|{text,act}; right: {text,act,bold}
+function nav(title,o={}){
+  const L=(o.back||o.cancel||o.close)?`<button class="nb" data-a="back" aria-label="Back">${I.back}<span>Back</span></button>`:'';
+  const R=o.r?`<button class="nb ${o.r.bold?'bold':''}" data-a="${o.r.a}">${esc(o.r.t)}</button>`:'';
+  return `<div class="nav ${o.clear?'clear':''}"><div class="bar"><div class="l">${L}</div><div class="t">${esc(title)}</div><div class="r">${R}</div></div></div>`;
+}
+function bind(el,acts){el.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||!el.contains(b))return;const f=acts[b.dataset.a]||(b.dataset.a==='back'?back:null);if(f){e.preventDefault();f(b,e)}})}
+function setErr(el,id,msg){const f=$('#f-'+id,el);if(!f)return;f.classList.toggle('bad',!!msg);const c=$('.cell',f);const box=(c&&c.tagName!=='LABEL'&&f.tagName!=='LABEL')?c:f;let e=$('.err',f);if(msg){if(!e){e=document.createElement('div');e.className='err';box.appendChild(e)}e.textContent=msg}else e?.remove()}
+// form field cell
+function F(id,label,o={}){
+  const tag=o.area?'textarea':'input';
+  return `<div class="fld" id="f-${id}"><div class="cell"><label class="lb" for="i-${id}">${esc(label)}${o.req?'<span class="req" aria-label="required">*</span>':''}${o.opt?'<span class="optl">Optional</span>':''}${o.max?`<span class="optl" id="c-${id}">0/${o.max}</span>`:''}</label>${o.pre?`<div style="display:flex;gap:8px;align-items:center"><span style="color:var(--lbl2)">${o.pre}</span>`:''}<${tag} class="in" id="i-${id}" ${o.type?`type="${o.type}"`:''} ${o.im?`inputmode="${o.im}"`:''} ${o.ac?`autocomplete="${o.ac}"`:''} ${o.max?`maxlength="${o.max}"`:''} placeholder="${esc(o.ph||'')}" ${tag==='input'?`value="${esc(o.val||'')}"`:''}>${tag==='textarea'?esc(o.val||'')+'</textarea>':''}${o.pre?'</div>':''}</div></div>`;
+}
+const val=(el,id)=>$('#i-'+id,el).value;
+function counter(el,id){const i=$('#i-'+id,el),c=$('#c-'+id,el);i.addEventListener('input',()=>c.textContent=i.value.length+'/'+i.maxLength)}
+
+/* ---------- validation ---------- */
+const BAD=['fuck','shit','bitch','cunt','dick','piss','asshole','bastard','slut','whore','nigg','fag','cock','pussy','wank','twat','retard','crap'];
+const clean=s=>s.toLowerCase().replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[4@]/g,'a').replace(/0/g,'o').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/[^a-z]/g,'');
+const profane=s=>{const c=clean(s);return BAD.some(w=>c.includes(w))};
+const vName=s=>/^[A-Za-zÀ-ɏ' -]{1,40}$/.test(s.trim());
+const vEmail=s=>/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s.trim());
+const vPhone=s=>{const d=digits(s);return d.length===10&&/^[2-9]\d{2}[2-9]/.test(d)};
+function nickErr(n){if(n.length<3||n.length>20)return'Use 3–20 characters';if(profane(n))return'This nickname is not allowed';if(['admin','drainhero','support'].includes(n.toLowerCase()))return'This nickname is taken';return''}
+function maskPhone(i){i.addEventListener('input',()=>{const p=i.selectionStart===i.value.length;i.value=fmtPhone(i.value);if(p)i.selectionStart=i.selectionEnd=i.value.length})}
+
+/* ---------- photos ---------- */
+// photo slot inside a .fld; data[id]={src,flag}
+const PS=(id,cap)=>`<div class="fld pf" id="f-${id}" data-id="${id}" data-cap="${esc(cap||'')}"></div>`;
+function renderPF(el,id,data){
+  const box=$(`.pf[data-id="${id}"]`,el),cap=box.dataset.cap,v=data[id];
+  box.innerHTML=`<button type="button" class="pslot" data-a="pick" data-id="${id}" aria-label="${v?'Change':'Add'} ${esc(cap||'photo')}">${v?`<img alt="" src="${imgSrc(v.src)}"><span class="x" data-a="rmph" data-id="${id}" role="button" aria-label="Remove photo">${I.close}</span>${v.flag?'<span class="flag">Flagged for review</span>':''}`:`${I.cam}<span>${esc(cap?'Add '+cap.toLowerCase()+' photo':'Add Photo')}</span>`}${v&&cap?`<span class="cap" style="color:#fff;text-shadow:0 1px 2px #0008">${esc(cap)}</span>`:''}</button><input type="file" accept="image/*" capture="environment" data-ph="${id}" data-k="cam"><input type="file" accept="image/*" data-ph="${id}" data-k="lib">`;
+}
+function photoBind(el,data){
+  const ids=$$('.pf',el).map(b=>b.dataset.id);ids.forEach(i=>renderPF(el,i,data));
+  el.addEventListener('change',async e=>{const inp=e.target.closest('[data-ph]');if(!inp||!inp.files[0])return;const id=inp.dataset.ph,k=inp.dataset.k;const f=inp.files[0];inp.value='';
+    let r;try{r=await processPhoto(f)}catch(err){dlg('Can’t Read This Photo','Try a JPG or PNG photo up to 10 MB.',[{t:'OK',s:'b'}]);return}
+    const set=flag=>{data[id]={src:r.src,flag};renderPF(el,id,data);setErr(el,id,'')};
+    const retake=()=>$(`input[data-ph="${id}"][data-k="${k}"]`,el).click();
+    if(r.issue==='dark')dlg('This photo looks too dark or blurry.','A clear photo helps the city see the drain.',[{t:'Retake',s:'b',f:retake},{t:'Use Anyway',f:()=>set(true)}]);
+    else if(r.issue==='drain')dlg('We couldn’t spot a drain in this photo.','Try again closer to the grate. You can still use it, our team will check it.',[{t:'Retake',s:'b',f:retake},{t:'Use Anyway',f:()=>set(true)}]);
+    else set(false);
+  });
+  el.addEventListener('click',e=>{const b=e.target.closest('[data-a="rmph"],[data-a="pick"]');if(!b||!el.contains(b))return;e.stopPropagation();const id=b.dataset.id;
+    if(b.dataset.a==='rmph'){delete data[id];renderPF(el,id,data);return}
+    actions(null,[...(data[id]?[{t:'View Photo',f:()=>go('viewer',{src:imgSrc(data[id].src),t:$(`.pf[data-id="${id}"]`,el).dataset.cap||'Photo'})}]:[]),{t:'Take Photo',f:()=>$(`input[data-ph="${id}"][data-k="cam"]`,el).click()},{t:'Choose from Library',f:()=>$(`input[data-ph="${id}"][data-k="lib"]`,el).click()},{t:'Use Sample Photo (demo)',f:()=>{data[id]={src:'ph:Sample photo',flag:false};renderPF(el,id,data);setErr(el,id,'')}}]);
+  },true);
+}
+async function processPhoto(file){
+  if(file.size>10*1024*1024)throw new Error('big');
+  const url=URL.createObjectURL(file);
+  const im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+  const sc=Math.min(1,560/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
+  const a=document.createElement('canvas');a.width=96;a.height=96;const ax=a.getContext('2d');ax.drawImage(c,0,0,96,96);const d=ax.getImageData(0,0,96,96).data;
+  const gr=new Float32Array(96*96);let sum=0;for(let i=0;i<gr.length;i++){gr[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];sum+=gr[i]}
+  const mean=sum/gr.length;let lv=0,n=0,lm=0;const L=[];
+  for(let y=1;y<95;y++)for(let x=1;x<95;x++){const i=y*96+x;const v=4*gr[i]-gr[i-1]-gr[i+1]-gr[i-96]-gr[i+96];L.push(v);lm+=v;n++}
+  lm/=n;for(const v of L)lv+=(v-lm)**2;lv/=n;
+  await sleep(500);
+  return{src:c.toDataURL('image/jpeg',.72),issue:(mean<40||lv<12)?'dark':st.opt.aiFail?'drain':null};
+}
+
+/* ---------- data ---------- */
+let D=[],byId={},map=null,mapReady=false,selId=null;
+const OTHER_NAMES=['Leaf Catcher','Drainy McDrainface','Grate Expectations','Sir Drains-a-Lot','The Gutter Guardian','Puddle Stopper','Mission Mouth','Storm Trooper','Little Bay Saver','Slurp','Grate Gatsby','Fog Catcher','Captain Clear','Rainy Day Ray','Hydro Hero'];
+const isOther0=id=>hash(id)%100<13;
+function stat(id){if(st.mine[id])return'm';if(st.released.includes(id))return'a';if(st.taken.includes(id)||isOther0(id))return'o';return'a'}
+const otherName=id=>OTHER_NAMES[hash(id+'n')%OTHER_NAMES.length];
+const myCount=()=>Object.keys(st.mine).length;
+const dsurveys=id=>st.surveys.filter(s=>s.drain===id).sort((a,b)=>b.at-a.at);
+const totalLbs=()=>st.surveys.reduce((a,s)=>a+lbsNum(s.w),0);
+const MOCK_LOC=[-122.4194,37.7599];
+const SF=[-122.4380,37.7620];
+
+/* ---------- map ---------- */
+const fc=f=>({type:'FeatureCollection',features:f});
+function dec(a,o=0){const out=[];let x=0,y=0;for(let i=o;i<a.length;i+=2){x+=a[i];y+=a[i+1];out.push([x/1e5,y/1e5])}return out}
+function icon(kind){
+  const r=3,u=40,s=u*r,c=document.createElement('canvas');c.width=c.height=s;const x=c.getContext('2d');x.scale(r,r);
+  x.shadowColor='rgba(0,0,0,.35)';x.shadowBlur=4;x.shadowOffsetY=1.5;
+  const col=kind==='m'?'#22a45d':kind==='o'?'#0a84ff':'#ff9500';
+  x.beginPath();x.arc(20,20,15.5,0,7);x.fillStyle='#fff';x.fill();x.shadowColor='transparent';
+  x.beginPath();x.arc(20,20,13,0,7);x.fillStyle=col;x.fill();
+  x.fillStyle=x.strokeStyle='#fff';x.lineCap='round';
+  if(kind==='a'){x.lineWidth=3;x.beginPath();x.moveTo(20,13.5);x.lineTo(20,26.5);x.moveTo(13.5,20);x.lineTo(26.5,20);x.stroke()}
+  else if(kind==='m'){x.beginPath();x.moveTo(20,27);x.bezierCurveTo(11,21,12,13.5,16.2,13.5);x.bezierCurveTo(18.2,13.5,20,15,20,16.3);x.bezierCurveTo(20,15,21.8,13.5,23.8,13.5);x.bezierCurveTo(28,13.5,29,21,20,27);x.fill()}
+  else{x.beginPath();x.arc(20,16,3.8,0,7);x.fill();x.beginPath();x.moveTo(12.5,27);x.quadraticCurveTo(20,17.5,27.5,27);x.closePath();x.fill()}
+  return{width:s,height:s,data:x.getImageData(0,0,s,s).data};
+}
+function drainFC(){return fc(D.map(d=>({type:'Feature',geometry:{type:'Point',coordinates:[d[1],d[2]]},properties:{id:d[0],s:stat(d[0])}})))}
+function refreshDrains(){if(mapReady){map.getSource('drains').setData(drainFC());setSel(selId)}}
+function setSel(id){selId=id;if(!mapReady)return;const d=byId[id];map.getSource('sel').setData(fc(d?[{type:'Feature',geometry:{type:'Point',coordinates:[d[1],d[2]]},properties:{}}]:[]))}
+function initMap(M,Fo){
+  const fb={};for(const k in Fo){const b=atob(Fo[k]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);fb[k]=u.buffer}
+  maplibregl.addProtocol('glyph',async p=>{const m=p.url.match(/^glyph:\/\/([^/]+)\/(\d+-\d+)/);const f=m&&fb[decodeURIComponent(m[1])];if(!f||m[2]!=='0-255')return{data:new ArrayBuffer(0)};return{data:f.slice(0)}});
+  const poly=a=>fc(a.map(p=>({type:'Feature',geometry:{type:'Polygon',coordinates:p.map(r=>dec(r))},properties:{}})));
+  const R=fc(M.roads.map(r=>({type:'Feature',geometry:{type:'LineString',coordinates:dec(r,2)},properties:{r:r[0],n:r[1]>=0?M.names[r[1]]:''}})));
+  const rw=(a,b,c,d)=>['interpolate',['exponential',1.6],['zoom'],11,['match',['get','r'],0,a,1,a*.8,2,a*.65,3,a*.5,4,b,b*.6],14,['match',['get','r'],0,a*3,1,a*2.6,2,a*2.2,3,a*2,4,c,c*.6],18,['match',['get','r'],0,d*1.5,1,d*1.3,2,d*1.2,3,d*1.1,4,d,d*.6]];
+  map=new maplibregl.Map({container:'map',attributionControl:false,center:st.loc==='on'?MOCK_LOC:SF,zoom:st.loc==='on'?15.6:12.4,minZoom:11.3,maxZoom:19,maxBounds:[[-122.62,37.65],[-122.25,37.87]],dragRotate:false,pitchWithRotate:false,touchPitch:false,
+    style:{version:8,glyphs:'glyph://{fontstack}/{range}',sources:{
+      water:{type:'geojson',data:poly(M.water)},green:{type:'geojson',data:poly(M.green)},sand:{type:'geojson',data:poly(M.sand)},roads:{type:'geojson',data:R,tolerance:.5},
+      drains:{type:'geojson',data:fc([]),cluster:true,clusterRadius:46,clusterMaxZoom:15},sel:{type:'geojson',data:fc([])}},
+    layers:[
+      {id:'bg',type:'background',paint:{'background-color':'#f5f3ee'}},
+      {id:'green',type:'fill',source:'green',paint:{'fill-color':'#d3ecc8'}},
+      {id:'sand',type:'fill',source:'sand',paint:{'fill-color':'#f4ebcd'}},
+      {id:'water',type:'fill',source:'water',paint:{'fill-color':'#a4d4f3'}},
+      {id:'rc',type:'line',source:'roads',filter:['<=',['get','r'],4],layout:{'line-cap':'round','line-join':'round','line-sort-key':['-',10,['get','r']]},paint:{'line-color':['match',['get','r'],0,'#e3a53c',1,'#e0bf6a','#dedad2'],'line-width':rw(1.6,0.4,3.2,22)}},
+      {id:'rf',type:'line',source:'roads',layout:{'line-cap':'round','line-join':'round','line-sort-key':['-',10,['get','r']]},paint:{'line-color':['match',['get','r'],0,'#fbd27c',1,'#fde7a6','#ffffff'],'line-width':rw(1,0.25,2.4,19)}},
+      {id:'rl',type:'symbol',source:'roads',filter:['all',['!=',['get','n'],''],['any',['<=',['get','r'],2],['>=',['zoom'],14.5]]],minzoom:13,layout:{'symbol-placement':'line','text-field':['get','n'],'text-font':['regular'],'text-size':['interpolate',['linear'],['zoom'],13,10,17,13],'symbol-spacing':280,'text-max-angle':30,'text-padding':4},paint:{'text-color':'#6c6c70','text-halo-color':'#fff','text-halo-width':1.6}},
+      {id:'cl',type:'circle',source:'drains',filter:['has','point_count'],paint:{'circle-color':'#3a3a3c','circle-opacity':.9,'circle-radius':['step',['get','point_count'],17,50,21,300,26],'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}},
+      {id:'cln',type:'symbol',source:'drains',filter:['has','point_count'],layout:{'text-field':['get','point_count_abbreviated'],'text-font':['medium'],'text-size':14,'text-allow-overlap':true},paint:{'text-color':'#fff'}},
+      {id:'selr',type:'circle',source:'sel',paint:{'circle-radius':26,'circle-color':'rgba(0,0,0,.08)','circle-stroke-width':2.5,'circle-stroke-color':'#1c1c1e'}},
+      {id:'pt',type:'symbol',source:'drains',filter:['!',['has','point_count']],layout:{'icon-image':['match',['get','s'],'m','pin-m','o','pin-o','pin-a'],'icon-size':['interpolate',['linear'],['zoom'],15,.78,18,1],'icon-allow-overlap':true,'symbol-sort-key':['match',['get','s'],'m',2,'o',1,0]}}
+    ]}});
+  window.__map=map;
+  map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'© OpenStreetMap contributors, Overture Maps'}),'bottom-left');
+  map.on('load',()=>{['a','m','o'].forEach(k=>map.addImage('pin-'+k,icon(k),{pixelRatio:3}));mapReady=true;refreshDrains();if(st.loc==='on')showMe()});
+  map.on('click','cl',async e=>{const f=e.features[0];const z=await map.getSource('drains').getClusterExpansionZoom(f.properties.cluster_id);map.easeTo({center:f.geometry.coordinates,zoom:Math.min(z+.2,18)})});
+  map.on('click','pt',e=>{openSheet(e.features[0].properties.id)});
+  for(const l of['cl','pt']){map.on('mouseenter',l,()=>map.getCanvas().style.cursor='pointer');map.on('mouseleave',l,()=>map.getCanvas().style.cursor='')}
+  map.on('click',e=>{if(!map.queryRenderedFeatures(e.point,{layers:['pt','cl']}).length)closeSheet()});
+  map.on('idle',checkEmpty);
+}
+let meMarker;function showMe(){if(!map)return;if(!meMarker){const e=document.createElement('div');e.className='me';meMarker=new maplibregl.Marker({element:e}).setLngLat(MOCK_LOC)}meMarker.addTo(map)}
+function checkEmpty(){const b=$('#emptyB');if(!b||!mapReady||!map.loaded())return;b.hidden=!!map.queryRenderedFeatures({layers:['pt','cl']}).length||cur!=='map'}
+
+/* ---------- map UI ---------- */
+const STATUS={a:['Free to adopt','s-a','#ff9500'],m:['My drain','s-m','#22a45d'],o:['Adopted by others','s-o','#0a84ff']};
+const PSt=k=>`<span class="ps ${STATUS[k][1]}"><i></i>${k==='m'?'My drain':k==='a'?'Free to adopt':'Adopted'}</span>`;
+function renderMapUI(){
+  const pend=st.surveys.filter(s=>s.pending).length;let top=8,h='';
+  if(st.opt.offline){h+=`<div class="banner dark" style="top:calc(var(--st) + ${top}px)">${I.wifi.replace('<svg','<svg width="18" height="18"')}<b>You’re offline. The map may be out of date.</b></div>`;top+=52}
+  if(pend){h+=`<div class="banner" style="top:calc(var(--st) + ${top}px)"><b data-a="pending" style="cursor:pointer">${pend} survey${pend>1?'s':''} waiting to upload</b><button class="btn sm" data-a="sendnow">Send Now</button></div>`;top+=52}
+  h+=`<div class="legend" aria-label="Legend" style="top:calc(var(--st) + ${top}px)">${['a','m','o'].map(k=>`<span><i style="background:${STATUS[k][2]}"></i>${STATUS[k][0]}</span>`).join('')}</div>
+  <button class="fbtn" data-a="filters" aria-label="Filters, coming soon" style="top:calc(var(--st) + ${top}px)">${I.filter}Filters</button>
+  <div class="mtr"><div class="mgrp"><button data-a="layers" aria-label="Map type">${I.layers}</button><button data-a="myloc" aria-label="My location">${st.loc==='on'?I.loc:I.locO}</button></div></div>
+  <div class="empty-b" id="emptyB" hidden>No drains here yet. Try zooming out.</div>`;
+  $('#mapui').innerHTML=h;
+}
+const goMyLoc=()=>{showMe();map.flyTo({center:MOCK_LOC,zoom:16.5})};
+const mapActs={
+  filters:()=>dlg('Filters Coming Soon','Filtering by program type will come after the MVP.',[{t:'OK',s:'b'}]),
+  layers:()=>actions('Map Type',[{t:'Map ✓'},{t:'Satellite',f:()=>dlg('Satellite','The app will show satellite imagery from Esri or MapTiler. The prototype shows the street map only.',[{t:'OK',s:'b'}])}]),
+  myloc:()=>{if(st.loc==='on')goMyLoc();else dlg('Location Is Off','Turn it on in Settings to see drains near you.',[{t:'Not Now'},{t:'Settings',s:'b',f:()=>{st.loc='on';save();renderMapUI();hud('Location turned on (demo)');goMyLoc()}}])},
+  pending:()=>go('pending'),sendnow:()=>sendNow()
+};
+$('#mapui').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)mapActs[b.dataset.a]?.(b)});
+
+/* ---------- auth gating ---------- */
+let pendingAct=null;
+function needAuth(what,act){
+  if(st.user)return false;pendingAct=act;
+  dlg(`Sign In to ${what}`,'It takes less than a minute.',[{t:'Not Now',f:()=>{pendingAct=null}},{t:'Sign In',s:'b',f:()=>modal('welcome',{modal:true})}]);
+  return true;
+}
+function afterAuth(isNew){if(isNew)mail('welcome');save();enterMap()}
+function enterMap(){if(!st.loc)return root('locprimer');toMap();
+  if(pendingAct){const a=pendingAct;pendingAct=null;flyTo(a.id);setTimeout(()=>openSheet(a.id),300)}}
+function flyTo(id){const d=byId[id];if(d&&mapReady)map.flyTo({center:[d[1],d[2]-0.0005],zoom:Math.max(map.getZoom(),17)})}
+
+/* ---------- sheet ---------- */
+const sheet=$('#sheet');
+function closeSheet(){sheet.classList.remove('open');setSel(null)}
+function openSheet(id){
+  const d=byId[id];if(!d)return;setSel(id);const s=stat(id);
+  const row=(k,v,mono)=>`<div class="dhr"><span class="k">${k}</span><span class="${mono?'mono':''}">${esc(v)}</span></div>`;
+  let h=`<div class="grab"></div>`;
+  if(s==='a'){
+    h+=`<div class="sh-top"><div style="flex:1">${PSt('a')}<h3>Storm Drain</h3></div><button class="xbtn" data-a="x" aria-label="Close">${I.close}</button></div>
+    <div style="margin:12px 0 18px">${row('Drain ID',id,1)}${row('Address',d[3])}</div>
+    <button class="btn" data-a="adopt">Adopt This Drain</button>`;
+  }else if(s==='o'){
+    const sub=st.subs.includes(id);
+    h+=`<div class="sh-top"><img class="ph" alt="Drain photo" data-view="${esc(otherName(id))}" src="${ph('Drain photo')}"><div style="flex:1">${PSt('o')}<h3>${esc(otherName(id))}</h3><div style="margin-top:6px">${row('Drain ID',id,1)}</div></div><button class="xbtn" data-a="x" aria-label="Close">${I.close}</button></div>
+    <div style="margin-top:18px">${sub?`<div style="display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--tintBg);color:var(--tint);font-weight:500">${I.check.replace('<svg','<svg width="20" height="20"')}We’ll let you know if it becomes available</div><button class="btn plain" data-a="unsub">Stop Notifications</button>`:`<button class="btn tinted" data-a="notify">${I.bell}Notify Me If It Becomes Available</button>`}</div>`;
+  }else{
+    const m=st.mine[id],sv=dsurveys(id),last=sv[0];
+    h+=`<div class="sh-top"><img class="ph" alt="Drain photo" data-view="${esc(m.name)}" src="${imgSrc(m.photo)}"><div style="flex:1">${PSt('m')}<h3>${esc(m.name)}</h3></div><div style="display:flex;gap:4px;align-items:center"><button class="nb" style="min-height:30px;padding:0 6px" data-a="edit">Edit</button><button class="xbtn" data-a="x" aria-label="Close">${I.close}</button></div></div>
+    <div style="margin:12px 0 16px">${row('Drain ID',id,1)}${row('Address',d[3])}${row('Last survey',last?fmtDate(last.at):'None yet')}${row('Surveys',`${sv.length} · ${fmtLbs(sv.reduce((a,s)=>a+lbsNum(s.w),0))} removed`)}</div>
+    <button class="btn" data-a="survey">Start Survey</button>
+    <div class="row2" style="margin-top:10px"><button class="btn tinted" data-a="hist">History</button><button class="btn tinted" data-a="r311">Report to 311</button></div>`;
+  }
+  sheet.innerHTML=h;sheet.dataset.id=id;sheet.classList.add('open');
+}
+sheet.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const id=sheet.dataset.id,a=b.dataset.a;
+  if(a==='x')closeSheet();
+  if(a==='adopt'){if(needAuth('Adopt This Drain',{id}))return;
+    if(myCount()>=st.opt.limit)return dlg('Drain Limit Reached',`You’ve adopted ${st.opt.limit} drains, the current limit. Release one to adopt another.`,[{t:'OK',s:'b'}]);
+    modal('adopt',{id})}
+  if(a==='notify'){if(needAuth('Get Notified',{id}))return;st.subs.push(id);save();openSheet(id)}
+  if(a==='unsub'){st.subs=st.subs.filter(x=>x!==id);save();openSheet(id)}
+  if(a==='survey')modal('survey',{id});
+  if(a==='hist')go('history',{id});
+  if(a==='r311')modal('report',{id});
+  if(a==='edit')modal('editdrain',{id});
+  if(a==='release'){const m=st.mine[id];dlg(`Release “${m.name}”?`,'It becomes available to other neighbors. Your survey history stays in your account.',[{t:'Cancel'},{t:'Release',s:'d',f:()=>{release(id,'user');hud('Drain released')}}])}
+});
+let sy0=null;sheet.addEventListener('pointerdown',e=>{if(e.target.closest('.grab'))sy0=e.clientY});
+addEventListener('pointerup',e=>{if(sy0!==null&&e.clientY-sy0>30)closeSheet();sy0=null});
+function release(id,why){
+  const m=st.mine[id];if(!m)return;delete st.mine[id];st.released.push(id);
+  if(why==='user')mail('released',{name:m.name});if(why==='auto')mail('auto',{name:m.name});
+  save();refreshDrains();renderTabs();if(sheet.dataset.id===id&&sheet.classList.contains('open'))openSheet(id);
+}
+
+function DH(id){const d=byId[id],m=st.mine[id];const name=m?m.name:'Storm Drain';
+  return `<div class="dh">${m?`<img class="dhp" data-view="${esc(name)}" src="${imgSrc(m.photo)}" alt="Drain photo">`:''}<div style="flex:1"><div class="dhn">${esc(name)}</div><div class="dhr"><span class="k">Drain ID</span><span class="mono">${esc(id)}</span></div><div class="dhr"><span class="k">Address</span><span>${esc(d[3])}</span></div></div></div>`}
+/* ---------- splash / onboarding / auth ---------- */
+P.splash=el=>{el.className+=' splash';el.innerHTML=`${LOGO_PH}<h1>Adoptit</h1><div class="prog"><i id="pg"></i></div>`};
+const OB=[['Why drains matter','Storm drains carry rain straight to our rivers and lakes. When they clog, streets flood.'],['Adopt one near you','Pick a drain on the map, give it a name, and it’s yours to look after.'],['Clean it, log it','Clear leaves and trash before a storm and log what you removed. Every pound counts.']];
+P.onboarding=el=>{
+  el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true,r:{t:'Skip',a:'skip'}})}<div class="onb" id="onb">${OB.map(o=>`<section>${ILL_PH('Illustration')}<h2>${o[0]}</h2><p>${o[1]}</p></section>`).join('')}</div>
+  <div class="dots">${OB.map((_,i)=>`<i class="${i?'':'on'}"></i>`).join('')}</div><div class="foot"><button class="btn" data-a="next" id="obn">Continue</button></div>`;
+  const sc=$('#onb',el);const idx=()=>Math.round(sc.scrollLeft/sc.clientWidth);
+  sc.addEventListener('scroll',()=>{const i=idx();$$('.dots i',el).forEach((d,k)=>d.classList.toggle('on',k===i));$('#obn',el).textContent=i===2?'Get Started':'Continue'});
+  const done=()=>{st.onb=true;save();root('welcome')};
+  bind(el,{skip:done,next:()=>{const i=idx();if(i>=2)done();else sc.scrollTo({left:(i+1)*sc.clientWidth,behavior:'smooth'})}});
+};
+P.locprimer=el=>{
+  el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true})}<div class="body pad center" style="display:flex;flex-direction:column;justify-content:center">
+  <div class="hero-ic" style="background:var(--tintBg);color:var(--tint)">${I.loc}</div>
+  <h2 class="big">Find drains near you</h2><p class="sub" style="font-size:17px;margin:0 12px">We use your location to show drains near you. We never share it.</p></div>
+  <div class="foot"><button class="btn" data-a="allow">Allow Location</button><button class="btn plain" data-a="no">Not Now</button></div>`;
+  const fin=v=>{st.loc=v;save();enterMap()};
+  bind(el,{allow:()=>dlg('Allow “Adoptit” to use your location?','We use your location to show drains near you.',[{t:'Allow While Using App',f:()=>fin('on')},{t:'Allow Once',f:()=>fin('on')},{t:'Don’t Allow',f:()=>fin('off')}]),no:()=>fin('off')});
+};
+P.welcome=(el,a)=>{
+  el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true,back:!!a.modal})}
+  <div class="body pad center" style="display:flex;flex-direction:column;justify-content:center;color:var(--tint)">${LOGO_PH}<h2 class="big" style="color:#000;margin-top:20px">Adoptit</h2><p class="sub" style="font-size:17px;margin:0">Adopt a place in your city<br>and help take care of it.</p></div>
+  <div class="foot" style="display:grid;gap:10px">
+   <button class="btn black" data-a="apple">${I.apple}Sign in with Apple</button>
+   <button class="btn white" data-a="google">${I.google}Continue with Google</button>
+   <button class="btn" data-a="phone">${I.phone}Sign Up with Phone</button>
+   <div class="center" style="font-size:15px;padding-top:4px">Already have an account? <button class="lnk" data-a="signin">Sign In</button></div>
+   ${a.modal?'':'<button class="btn plain" data-a="skip" style="height:36px">Skip for Now</button>'}
+   <div class="center" style="font-size:12px;color:var(--lbl2)">By continuing you agree to the <button class="lnk" data-a="terms">Terms</button> and <button class="lnk" data-a="privacy">Privacy Policy</button>.</div>
+  </div>`;
+  bind(el,{apple:()=>provider('Apple'),google:()=>provider('Google'),phone:()=>go('signup'),signin:()=>go('signin'),skip:()=>{st.guest=true;save();enterMap()},terms:()=>go('legal',{t:'Terms of Use'}),privacy:()=>go('legal',{t:'Privacy Policy'})});
+};
+function provider(p){
+  dlg(`“Adoptit” wants to use “${p.toLowerCase()}.com” to sign in`,`Demo: imitates the ${p} sign-in sheet. Shares the name Sam Rivera and sam.rivera@example.com.`,[{t:'Cancel'},{t:'Continue',s:'b',f:()=>{if(st.opt.suspended)return suspended();go('complete',{u:{first:'Sam',last:'Rivera',email:'sam.rivera@example.com',provider:p}})}}]);
+}
+function suspended(){dlg('Account Suspended','Contact us if you think this is a mistake.',[{t:'OK'},{t:'Contact Us',s:'b',f:()=>go('contact')}])}
+function termsGate(el,a){const b=$(`[data-a="${a}"]`,el),c=$('#i-terms',el);const u=()=>b.disabled=!c.checked;c.addEventListener('change',u);u()}
+const TERMS=id=>`<div class="fld" id="f-${id}"><label class="cell termrow"><input type="checkbox" class="chk" id="i-${id}"><span class="mark">${I.check}</span><span class="t">I agree to the <span class="lnk" data-a="terms">Terms</span> and <span class="lnk" data-a="privacy">Privacy Policy</span><span class="req">*</span></span></label></div>`;
+// native auth step: large heading + filled fields + pinned button
+const AH=(t,sub)=>`<div class="ah"><h1>${esc(t)}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
+function autoFocus(el,id){setTimeout(()=>{const i=$('#i-'+id,el);if(i){i.focus();const n=i.value.length;try{i.setSelectionRange(n,n)}catch(e){}}},420)}
+function gate(el,btn,check){const b=$(`[data-a="${btn}"]`,el);const u=()=>{b.disabled=!check()};el.addEventListener('input',u);el.addEventListener('change',u);u()}
+const legal={terms:()=>go('legal',{t:'Terms of Use'}),privacy:()=>go('legal',{t:'Privacy Policy'})};
+P.complete=(el,a)=>{
+  const u=a.u,req=st.opt.phoneReq;el.className+=' white';
+  el.innerHTML=`${nav('',{back:true})}<form class="body pad" novalidate>${AH('Complete your profile',`Signed in with ${esc(u.provider)} as ${esc(u.email)}.`)}
+  <div class="tfs">${F('first','First name',{req:1,val:u.first,ac:'given-name'})}${F('last','Last name',{req:1,val:u.last,ac:'family-name'})}${F('phone','Mobile phone',{req:req,opt:!req,type:'tel',im:'tel',ac:'tel-national',ph:'(415) 555-0123',pre:'+1'})}</div>
+  <p class="hint2">We’ll text you a code to confirm your number.</p>${TERMS('terms')}
+  </form><div class="foot"><button class="btn" data-a="go">Continue</button></div>`;
+  maskPhone($('#i-phone',el));gate(el,'go',()=>$('#i-terms',el).checked&&val(el,'first').trim()&&val(el,'last').trim()&&(!req||digits(val(el,'phone')).length===10));
+  bind(el,{...legal,go:()=>{
+    let ok=true;const E=(k,m)=>{setErr(el,k,m);if(m)ok=false};const f=val(el,'first'),l=val(el,'last'),p=val(el,'phone');
+    E('first',vName(f)?'':'Please enter your first name');E('last',vName(l)?'':'Please enter your last name');E('phone',(!p&&!req)?'':vPhone(p)?'':'Enter a valid US phone number');
+    if(!ok)return;const user={...u,first:f.trim(),last:l.trim(),phone:digits(p)};
+    if(p)go('otp',{phone:digits(p),mode:'complete',user});else{st.user=user;st.guest=false;afterAuth(true)}
+  }});
+};
+// sign up in 3 steps: name -> email -> phone + terms
+P.signup=(el,a)=>{
+  const step=a.step||1,u=a.u||{};el.className+=' white';
+  const H={1:['What’s your name?','Use your real name. Other people won’t see it.'],2:['What’s your email?','We’ll send you reminders and updates about your drains.'],3:['Your phone number','We’ll text you a 6-digit code to confirm it. Message rates may apply.']}[step];
+  const body=step===1?`<div class="tfs">${F('first','First name',{req:1,ac:'given-name',val:u.first})}${F('last','Last name',{req:1,ac:'family-name',val:u.last})}</div>`
+    :step===2?`<div class="tfs">${F('email','Email',{req:1,type:'email',im:'email',ac:'email',ph:'name@example.com',val:u.email})}</div>`
+    :`<div class="tfs">${F('phone','Mobile phone',{req:1,type:'tel',im:'tel',ac:'tel-national',ph:'(415) 555-0123',pre:'+1',val:u.phone?fmtPhone(u.phone):''})}</div>${TERMS('terms')}`;
+  el.innerHTML=`${nav(`Step ${step} of 3`,{back:true})}<form class="body pad" novalidate>${AH(H[0],H[1])}${body}</form><div class="foot"><button class="btn" data-a="next">${step===3?'Send Code':'Continue'}</button></div>`;
+  autoFocus(el,step===1?'first':step===2?'email':'phone');
+  if(step===3){maskPhone($('#i-phone',el));gate(el,'next',()=>$('#i-terms',el).checked&&digits(val(el,'phone')).length===10)}
+  else gate(el,'next',()=>step===1?val(el,'first').trim()&&val(el,'last').trim():val(el,'email').trim().length>3);
+  bind(el,{...legal,next:()=>{
+    const v=i=>val(el,i).trim();let ok=true;const E=(k,m)=>{setErr(el,k,m);if(m)ok=false};
+    if(step===1){E('first',vName(v('first'))?'':'Please enter your first name');E('last',vName(v('last'))?'':'Please enter your last name');if(ok)go('signup',{step:2,u:{...u,first:v('first'),last:v('last')}});return}
+    if(step===2){E('email',vEmail(v('email'))?'':'Enter a valid email');if(!ok)return;
+      if(/^google@/i.test(v('email')))return dlg('Email Linked to Google','This email is linked to your Google account. Continue with Google?',[{t:'Cancel'},{t:'Continue',s:'b',f:()=>provider('Google')}]);
+      go('signup',{step:3,u:{...u,email:v('email')}});return}
+    E('phone',vPhone(v('phone'))?'':'Enter a valid US phone number');if(!ok)return;
+    if(digits(v('phone'))===DEMO_PHONE)return dlg('Number Already Registered','This number already has an account. Sign in instead?',[{t:'Cancel'},{t:'Sign In',s:'b',f:()=>go('signin',{phone:DEMO_PHONE})}]);
+    go('otp',{phone:digits(v('phone')),mode:'signup',user:{...u,phone:digits(v('phone')),provider:'phone'}});
+  }});
+};
+P.signin=(el,a)=>{
+  el.className+=' white';
+  el.innerHTML=`${nav('',{back:true})}<form class="body pad" novalidate>${AH('Sign in','Enter the phone number you used to sign up. We’ll text you a code.')}
+  <div class="tfs">${F('phone','Mobile phone',{type:'tel',im:'tel',ac:'tel-national',ph:'(415) 555-0123',pre:'+1',val:a.phone?fmtPhone(a.phone):''})}</div>
+  </form><div class="foot"><button class="btn" data-a="send">Send Code</button></div>`;
+  maskPhone($('#i-phone',el));autoFocus(el,'phone');gate(el,'send',()=>digits(val(el,'phone')).length===10);
+  bind(el,{send:()=>{const p=val(el,'phone');if(!vPhone(p))return setErr(el,'phone','Enter a valid US phone number');setErr(el,'phone','');
+    if(digits(p)!==DEMO_PHONE&&digits(p)!==st.lastPhone)return dlg('No Account Found','There’s no account with this number. Do you want to sign up?',[{t:'Cancel'},{t:'Sign Up',s:'b',f:()=>go('signup')}]);
+    go('otp',{phone:digits(p),mode:'signin'})}});
+};
+P.otp=(el,a)=>{
+  let tries=0,left=30,tm;
+  el.className+=' white';
+  el.innerHTML=`${nav('',{back:true})}<div class="body pad">${AH('Enter code',`We sent a 6-digit code to <b style="color:#000;font-weight:600">+1 ${esc(fmtPhone(a.phone))}</b>.`)}
+  <div class="fld" id="f-code"><div class="otpw" id="ow">${'<i></i>'.repeat(6)}<input id="o-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6-digit code"></div></div>
+  <div id="vf" style="height:24px;display:flex;justify-content:center;align-items:center"></div>
+  <div><button class="lnk" data-a="resend" id="rs" disabled style="color:var(--lbl2);font-size:17px;margin-top:8px">Resend code in 0:30</button></div>
+  </div>`;
+  const rs=$('#rs',el),inp=$('#o-code',el),ow=$('#ow',el);
+  const paint=()=>{const v=inp.value;$$('i',ow).forEach((b,i)=>{b.textContent=v[i]||'';b.classList.toggle('cur',i===Math.min(v.length,5)&&document.activeElement===inp)})};
+  const tick=()=>{left--;if(left<=0){clearInterval(tm);rs.disabled=false;rs.style.color='';rs.textContent='Resend Code'}else rs.textContent=`Resend code in 0:${String(left).padStart(2,'0')}`};
+  const restart=()=>{left=30;clearInterval(tm);tm=setInterval(tick,1000);rs.disabled=true;rs.style.color='var(--lbl2)';rs.textContent='Resend code in 0:30'};restart();
+  setTimeout(()=>{inp.focus();paint()},350);inp.addEventListener('focus',paint);inp.addEventListener('blur',paint);
+  const err=m=>{ow.classList.toggle('bad',!!m);setErr(el,'code',m)};
+  inp.addEventListener('input',()=>{inp.value=digits(inp.value).slice(0,6);paint();err('');if(inp.value.length===6)verify()});
+  async function verify(){const c=inp.value;if(c.length!==6)return err('Enter the 6-digit code');
+    if(tries>=5)return err('Too many tries. Request a new code in 10 minutes.');
+    const vf=$('#vf',el);inp.disabled=true;vf.innerHTML='<span class="spin" style="border-color:#d1d1d6;border-top-color:#8e8e93"></span>';await sleep(700);vf.innerHTML='';inp.disabled=false;
+    if(c==='000000'){tries++;inp.value='';paint();inp.focus();return err(tries>=5?'Too many tries. Request a new code in 10 minutes.':'That code didn’t work. Try again.')}
+    if(c==='111111'){inp.value='';paint();restart();return err('This code expired. We sent you a new one.')}
+    clearInterval(tm);
+    if(a.mode==='change'){st.user.phone=a.phone;save();back();back();hud('Phone number updated');return}
+    if(st.opt.suspended)return suspended();
+    if(a.mode==='signin'){
+      if(a.phone===DEMO_PHONE){st.user={first:'Jordan',last:'Lee',email:'jordan.lee@example.com',phone:DEMO_PHONE,provider:'phone'};seedDemo()}
+      else if(st.lastUser)st.user=st.lastUser;
+      st.guest=false;afterAuth(false);hud(`Welcome back, ${st.user.first}`);return}
+    st.user=a.user;st.lastPhone=a.phone;st.guest=false;afterAuth(true);hud(`Welcome, ${st.user.first}`);
+  }
+  bind(el,{resend:()=>{hud('New code sent');restart()}});
+};
+function seedDemo(){
+  if(st.demoSeeded)return;st.demoSeeded=true;
+  const near=D.filter(d=>stat(d[0])==='a').map(d=>[d,(d[1]-MOCK_LOC[0])**2+(d[2]-MOCK_LOC[1])**2]).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0][0]);
+  const now=Date.now(),day=864e5;
+  st.mine[near[0]]={name:'Leafy Lagoon',photo:'ph:Drain photo',comment:'',at:now-60*day};
+  st.mine[near[1]]={name:'Captain Gutter',photo:'ph:Drain photo',comment:'',at:now-20*day};
+  const B='ph:Before photo',A='ph:After photo';
+  st.surveys.push({id:'s1',drain:near[0],before:B,after:A,w:'3',disp:'bag',deb:['Leaves','Trash'],c:'Lots of leaves after the windy week.',at:now-45*day});
+  st.surveys.push({id:'s2',drain:near[0],before:B,after:A,w:'<1',disp:'curb',deb:['Leaves'],c:'',at:now-12*day});
+  st.surveys.push({id:'s3',drain:near[1],before:B,after:A,w:'5',disp:'bag',deb:['Leaves','Cans and bottles'],c:'',at:now-6*day});
+}
+
+/* ---------- adopt ---------- */
+const nameErr=n=>n.length<2?'Give your drain a name (2–30 characters)':profane(n)?'Let’s keep it friendly. Try another name.':'';
+P.adopt=(el,a)=>{
+  const d=byId[a.id],data={};
+  el.innerHTML=`${nav('Adopt Drain',{cancel:true})}<form class="body" novalidate>
+  ${DH(a.id)}
+  <div class="sh">Photo of the drain<span class="req">*</span></div><div class="grp"><div class="photos">${PS('photo')}</div></div>
+  <div class="sf">Take a clear photo of the grate.</div>
+  <div class="sh">Name</div><div class="grp">${F('name','Name your drain',{req:1,max:30,ph:'e.g. Leaf Catcher'})}</div>
+  <div class="sh">Comment</div><div class="grp">${F('cm','Anything we should know?',{opt:1,area:1,max:500})}</div>
+  </form><div class="foot"><button class="btn" data-a="go">Adopt</button></div>`;
+  photoBind(el,data);counter(el,'cm');counter(el,'name');
+  bind(el,{go:async b=>{
+    const n=val(el,'name').trim();let ok=true;const ne=nameErr(n);setErr(el,'name',ne);if(ne)ok=false;
+    if(!data.photo){setErr(el,'photo','Please add a photo');ok=false}
+    if(!ok)return;
+    b.disabled=true;b.innerHTML='<span class="spin"></span>';await sleep(900);b.disabled=false;b.textContent='Adopt';
+    if(st.opt.race){st.taken.push(a.id);st.opt.race=false;save();renderDemo();refreshDrains();
+      return dlg('Someone Just Adopted This Drain','Want us to let you know if it frees up?',[{t:'OK',f:()=>{back();openSheet(a.id)}},{t:'Notify Me',s:'b',f:()=>{st.subs.push(a.id);save();back();openSheet(a.id)}}])}
+    st.mine[a.id]={name:n,photo:data.photo.src,flag:data.photo.flag,comment:val(el,'cm'),at:Date.now()};save();
+    mail('adopted',{name:n,id:a.id});refreshDrains();renderTabs();
+    back();modal('adopted',{id:a.id});
+  }});
+};
+P.adopted=(el,a)=>{
+  const m=st.mine[a.id];el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true})}<div class="body pad center" style="display:flex;flex-direction:column;justify-content:center">
+  <img src="${imgSrc(m.photo)}" data-view="${esc(m.name)}" alt="Drain photo" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;margin-bottom:22px">
+  <h2 class="big">It’s yours!<br>Meet ${esc(m.name)}.</h2><div class="sub mono">${esc(a.id)}</div>
+  <p class="sub" style="font-size:17px;margin:16px 8px 0">Clear leaves and trash from the grate and about 10 feet of curb on each side, then submit a survey.</p></div>
+  <div class="foot" style="display:grid;gap:10px"><button class="btn" data-a="done">Done</button><button class="btn tinted" data-a="share">${I.share}Share</button></div>`;
+  bind(el,{done:()=>{toMap();flyTo(a.id);setTimeout(()=>openSheet(a.id),300)},share:()=>shareSheet(`I just adopted a storm drain in San Francisco and named it ${m.name}!`)});
+};
+function shareSheet(t){actions(`Share text is a placeholder: “${t}”`,[{t:'Copy',f:async()=>{try{await navigator.clipboard.writeText(t);hud('Copied')}catch(e){hud('Copy is blocked here')}}},{t:'Messages (demo)'},{t:'Mail (demo)'}])}
+P.editdrain=(el,a)=>{
+  const m=st.mine[a.id],data={photo:{src:m.photo,flag:m.flag}};
+  el.innerHTML=`${nav('Edit Drain',{cancel:true,r:{t:'Save',a:'save',bold:1}})}<form class="body" novalidate>
+  <div class="sh">Name</div><div class="grp">${F('name','Name',{req:1,max:30,val:m.name})}</div>
+  <div class="sh">Photo<span class="req">*</span></div><div class="grp"><div class="photos">${PS('photo')}</div></div>
+  <div class="grp" style="margin-top:36px"><button type="button" class="cell center red" data-a="release">Release This Drain</button></div><div class="sf">The drain becomes available to other neighbors. Your survey history stays in your account.</div></form>`;
+  photoBind(el,data);counter(el,'name');
+  bind(el,{release:()=>dlg(`Release “${m.name}”?`,'It becomes available to other neighbors.',[{t:'Cancel'},{t:'Release',s:'d',f:()=>{back();release(a.id,'user');hud('Drain released')}}]),save:()=>{const n=val(el,'name').trim();const ne=nameErr(n);setErr(el,'name',ne);if(!data.photo)setErr(el,'photo','Please add a photo');if(ne||!data.photo)return;
+    Object.assign(m,{name:n,photo:data.photo.src,flag:data.photo.flag});save();back();openSheet(a.id);hud('Saved')}});
+};
+
+/* ---------- survey ---------- */
+const WEIGHTS=['<1','1','2','3','4','5','6','7','8','9','10','10+'];
+const DEBRIS=['Leaves','Trash','Cans and bottles','Other'];
+P.survey=(el,a)=>{
+  const m=st.mine[a.id],data={};let w=null;
+  el.innerHTML=`${nav('Survey',{back:true})}<form class="body" novalidate>
+  ${DH(a.id)}
+  <div class="sh">Photos<span class="req">*</span></div><div class="grp"><div class="photos two">${PS('before','Before')}${PS('after','After')}</div></div>
+  <div class="sh">How much did you remove?<span class="req">*</span></div><div class="grp fld" id="f-w"><div class="pills">${WEIGHTS.map(x=>`<button type="button" class="pill" data-a="w" data-v="${x}">${x}</button>`).join('')}</div></div><div class="sf">Pounds (lbs)</div>
+  <div class="sh">What did you do with it?<span class="req">*</span></div><div class="grp fld" id="f-disp">
+   <label class="cell"><input type="radio" class="chk" name="disp" value="bag"><span class="t">Bagged and thrown away</span>${I.check.replace('<svg','<svg class="ck"')}</label>
+   <label class="cell"><input type="radio" class="chk" name="disp" value="curb"><span class="t">Left at the curb for street cleaning</span>${I.check.replace('<svg','<svg class="ck"')}</label></div>
+  <div class="sh">What did you find?</div><div class="grp">${DEBRIS.map(x=>`<label class="cell"><input type="checkbox" class="chk" name="deb" value="${x}"><span class="mark" style="border-radius:6px">${I.check}</span><span class="t">${x}</span></label>`).join('')}</div><div class="sf">Optional. Select all that apply.</div>
+  <div class="sh">Comment</div><div class="grp">${F('cm','Anything to add?',{opt:1,area:1,max:500})}</div>
+  </form><div class="foot"><button class="btn" data-a="go">Submit</button></div>`;
+  photoBind(el,data);counter(el,'cm');
+  el.addEventListener('change',e=>{if(e.target.name==='disp')setErr(el,'disp','')});
+  bind(el,{w:b=>{w=b.dataset.v;$$('[data-a="w"]',el).forEach(c=>c.classList.toggle('on',c===b));setErr(el,'w','')},go:async b=>{
+    let ok=true;
+    if(!data.before){setErr(el,'before','Add a before photo');ok=false}
+    if(!data.after){setErr(el,'after','Add an after photo');ok=false}
+    if(!w){setErr(el,'w','Choose an amount');ok=false}
+    const disp=$('input[name=disp]:checked',el)?.value;if(!disp){setErr(el,'disp','Choose one');ok=false}
+    if(!ok){$('.bad',el)?.scrollIntoView({behavior:'smooth',block:'center'});return}
+    b.disabled=true;b.innerHTML='<span class="spin"></span>Uploading Photos…';await sleep(1200);
+    const s={id:'s'+Date.now(),drain:a.id,before:data.before.src,after:data.after.src,flag:data.before.flag||data.after.flag,w,disp,deb:$$('input[name=deb]:checked',el).map(i=>i.value),c:val(el,'cm'),at:Date.now(),pending:st.opt.offline};
+    st.surveys.push(s);save();
+    if(!s.pending)mail('survey',{name:m.name,n:lbsTxt(w),total:fmtLbs(totalLbs())});
+    back();modal('done',{s});renderMapUI();
+  }});
+};
+P.done=(el,a)=>{
+  const s=a.s;el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true})}<div class="body pad center" style="display:flex;flex-direction:column;justify-content:center">
+  <div class="hero-ic" style="background:var(--tintBg);color:var(--tint);width:72px;height:72px;margin-bottom:16px">${I.check}</div>
+  <h2 class="big">Nice work!</h2><p class="sub" style="font-size:17px;margin:0">You kept ${esc(lbsTxt(s.w))} of debris out of the Bay.</p>
+  <div class="hist-ph" style="margin-top:22px;text-align:left"><div><img alt="Before" data-view="Before" src="${imgSrc(s.before)}"><div class="sub" style="font-size:13px;margin-top:4px">Before</div></div><div><img alt="After" data-view="After" src="${imgSrc(s.after)}"><div class="sub" style="font-size:13px;margin-top:4px">After</div></div></div>
+  ${s.pending?`<div style="margin:18px 0 0;padding:12px 14px;border-radius:12px;background:#fff4d6;text-align:left;font-size:15px">No connection. Your survey is saved and will upload when you’re back online.</div>`:''}
+  <div style="margin-top:18px;padding:14px;border-radius:14px;background:var(--gbg)"><div class="sub" style="font-size:13px">YOUR TOTAL SO FAR</div><div class="bignum">${fmtLbs(totalLbs())}</div><div class="sub" style="font-size:13px">${st.surveys.length} surveys</div></div></div>
+  <div class="foot" style="display:grid;gap:10px"><button class="btn" data-a="map">Back to Map</button><button class="btn tinted" data-a="share">${I.share}Share</button></div>`;
+  bind(el,{map:()=>{toMap();openSheet(s.drain)},share:()=>shareSheet(`I just cleared ${lbsTxt(s.w)} of debris from a storm drain in San Francisco!`)});
+};
+P.pending=el=>{
+  const ps=st.surveys.filter(s=>s.pending);
+  el.innerHTML=`${nav('Waiting to Upload',{back:true})}<div class="body">${ps.length?`<div class="grp" style="margin-top:20px">${ps.map(s=>`<div class="cell"><img src="${imgSrc(s.before)}" alt="" style="width:44px;height:44px;border-radius:8px;object-fit:cover"><span class="t">${esc(st.mine[s.drain]?.name||s.drain)}<div class="sub" style="font-size:13px">${fmtDate(s.at)} · ${esc(lbsTxt(s.w))}</div></span></div>`).join('')}</div><div style="padding:20px 16px"><button class="btn" data-a="send">Send Now</button></div>`:'<div class="emptyst"><h3>All uploaded</h3></div>'}</div>`;
+  bind(el,{send:()=>sendNow(()=>back())});
+};
+async function sendNow(cb){
+  if(st.opt.offline)return dlg('Couldn’t Upload','We’ll try again automatically.',[{t:'OK'},{t:'Try Now',s:'b',f:()=>sendNow(cb)}]);
+  const ps=st.surveys.filter(s=>s.pending);if(!ps.length)return;
+  hud('Uploading…');await sleep(800);ps.forEach(s=>{s.pending=false;const m=st.mine[s.drain];if(m)mail('survey',{name:m.name,n:lbsTxt(s.w),total:fmtLbs(totalLbs())})});save();renderMapUI();hud(ps.length>1?`${ps.length} surveys uploaded`:'Survey uploaded');cb?.();
+}
+
+/* ---------- history ---------- */
+const DISP={bag:'Bagged and thrown away',curb:'Left at the curb'};
+P.history=(el,a)=>{
+  const m=st.mine[a.id],sv=dsurveys(a.id),tot=sv.reduce((x,s)=>x+lbsNum(s.w),0);
+  el.innerHTML=`${nav('History',{back:true})}<div class="body">
+  ${DH(a.id)}<div class="sf" style="padding-top:8px">Adopted ${fmtDate(m.at)}</div>
+  <div class="card" style="display:flex;justify-content:space-around;text-align:center;margin-top:16px"><div><div class="bignum" style="font-size:28px">${sv.length}</div><div class="sub">surveys</div></div><div><div class="bignum" style="font-size:28px">${fmtLbs(tot)}</div><div class="sub">removed</div></div></div>
+  ${sv.length?`<div class="sh" style="padding-top:12px">Surveys</div>`+sv.map(s=>`<div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><b style="font-weight:600">${fmtDate(s.at)}</b><span style="color:var(--tint);font-weight:600">${esc(lbsTxt(s.w))}</span></div>
+   <div class="hist-ph"><img alt="Before" src="${imgSrc(s.before)}" data-view="1"><img alt="After" src="${imgSrc(s.after)}" data-view="1"></div>
+   <div class="sub" style="font-size:15px;margin-top:8px">${esc(DISP[s.disp])}${s.pending?' · <span style="color:#c77700">waiting to upload</span>':''}</div>
+   ${s.deb.length?`<div class="tags">${s.deb.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>`:''}
+   ${s.c?`<p style="margin:8px 0 0;font-size:15px">${esc(s.c)}</p>`:''}</div>`).join('')
+  :`<div class="emptyst">${I.grate}<h3>No surveys yet</h3><p style="margin:0 0 18px">Do your first one!</p><button class="btn" data-a="log">Start Survey</button></div>`}</div>`;
+  bind(el,{log:()=>{back();modal('survey',{id:a.id})}});
+};
+P.viewer=(el,a)=>{el.className+=' viewer';el.innerHTML=`<div class="nav clear" style="color:#fff"><div class="bar"><div class="l"><button class="nb" data-a="back" style="color:#fff">${I.back}<span>Back</span></button></div><div class="t" style="color:#fff">${esc(a.t)}</div><div></div></div></div><img alt="${esc(a.t)}" src="${a.src}">`;bind(el,{})};
+
+/* ---------- 311 ---------- */
+P.report=(el,a)=>{
+  const d=byId[a.id],data={};
+  el.innerHTML=`${nav('Report to 311',{cancel:true})}<form class="body" novalidate>
+  ${DH(a.id)}
+  <div class="sf" style="padding-top:0">For broken grates, flooding, or hazardous waste. Don’t try to fix these yourself.</div>
+  <div class="sh">Photo<span class="req">*</span></div><div class="grp"><div class="photos">${PS('photo')}</div></div>
+  <div class="sh">Describe the problem<span class="req">*</span></div><div class="grp">${F('txt','Description',{area:1,max:500,ph:'e.g. The grate is cracked and loose'})}</div>
+  </form><div class="foot"><button class="btn" data-a="go">Send to 311</button></div>`;
+  photoBind(el,data);counter(el,'txt');
+  bind(el,{go:async b=>{let ok=true;const tx=val(el,'txt').trim();if(!data.photo){setErr(el,'photo','Please add a photo');ok=false}if(tx.length<3){setErr(el,'txt','Please describe the problem');ok=false}else setErr(el,'txt','');if(!ok)return;
+    b.disabled=true;b.innerHTML='<span class="spin"></span>Sending…';await sleep(1100);b.disabled=false;b.textContent='Send to 311';
+    if(st.opt.fail311)return dlg('Couldn’t Reach 311','Please try again later.',[{t:'OK',s:'b'}]);
+    if(st.opt.offline)return dlg('Something Went Wrong','Please try again.',[{t:'OK',s:'b'}]);
+    const ref='26-'+String(10000000+Math.floor(Math.random()*89999999));st.reports.push({drain:a.id,ref,at:Date.now(),txt:tx});save();mail('r311',{id:a.id,ref});
+    back();modal('reportsent',{ref,id:a.id})}});
+};
+P.reportsent=(el,a)=>{
+  el.className+=' white';
+  el.innerHTML=`${nav('',{clear:true})}<div class="body pad center" style="display:flex;flex-direction:column;justify-content:center"><div class="hero-ic" style="background:rgba(37,99,201,.12);color:var(--blue)">${I.check}</div>
+  <h2 class="big">Report sent</h2><p class="sub" style="font-size:17px;margin:0">We sent your report about drain ${esc(a.id)} to 311.</p>
+  <div style="margin-top:24px;padding:16px;border-radius:14px;background:var(--gbg)"><div class="sub" style="font-size:13px">REFERENCE NUMBER</div><div style="font:600 24px ui-monospace,'SF Mono',monospace">${esc(a.ref)}</div></div><p class="sub" style="font-size:15px">We’ll email you when the status changes.</p></div>
+  <div class="foot"><button class="btn" data-a="map">Done</button></div>`;
+  bind(el,{map:back});
+};
+
+/* ---------- tabs: My Drains, Profile ---------- */
+P.mydrains=el=>{
+  const ids=Object.keys(st.mine);
+  el.innerHTML=`${nav('My Drains')}<div class="body" style="padding-bottom:calc(49px + var(--sb) + 20px)">${!st.user?`<div class="emptyst">${I.heartO.replace('<svg','<svg style="width:56px;height:56px"')}<h3>Sign in to adopt</h3><p style="margin:0 0 18px">Adopt a drain near you and keep it clear before storms.</p><button class="btn" data-a="signin">Sign In</button></div>`:ids.length?`<div class="sf" style="padding-top:8px">${ids.length} of ${st.opt.limit} drains</div><div class="grp" style="margin-top:8px">${ids.map(id=>{const m=st.mine[id],l=dsurveys(id)[0];return`<button class="cell" data-a="open" data-id="${esc(id)}"><img src="${imgSrc(m.photo)}" alt="" style="width:60px;height:60px;border-radius:10px;object-fit:cover"><span class="t"><span style="font-weight:600">${esc(m.name)}</span><div class="sub mono" style="font-size:13px">${esc(id)}</div><div class="sub" style="font-size:14px">${l?'Last survey '+fmtDate(l.at):'No surveys yet'}</div></span>${I.chev}</button>`}).join('')}</div>`
+  :`<div class="emptyst">${I.heartO.replace('<svg','<svg style="width:56px;height:56px"')}<h3>No drains yet</h3><p style="margin:0 0 18px">You haven’t adopted a drain yet. Find one on the map.</p><button class="btn" data-a="map">Go to Map</button></div>`}</div>`;
+  bind(el,{open:b=>{toMap();flyTo(b.dataset.id);setTimeout(()=>openSheet(b.dataset.id),300)},map:toMap,signin:()=>{pendingAct=null;modal('welcome',{modal:true})}});
+};
+const IC=(c,i)=>`<span class="ic" style="background:${c}">${i}</span>`;
+P.profile=el=>{
+  const u=st.user;
+  const row=(a,ic,t,v='')=>`<button class="cell" data-a="${a}">${ic}<span class="t">${t}</span>${v?`<span class="v">${esc(v)}</span>`:''}${I.chev}</button>`;
+  el.innerHTML=`${nav('Profile')}<div class="body" style="padding-bottom:calc(49px + var(--sb) + 20px)">
+  ${u?`<div class="center" style="padding:24px 16px 8px"><div class="avatar" style="width:88px;height:88px;font-size:34px;margin:0 auto 12px">${esc((u.first[0]+(u.last[0]||'')).toUpperCase())}</div><div style="font-size:24px;font-weight:600">${esc(u.first+' '+u.last)}</div><div class="sub">${esc(u.email)}</div>${u.phone?`<div class="sub">+1 ${esc(fmtPhone(u.phone))}</div>`:''}<button class="btn tinted sm" style="margin:14px auto 0" data-a="edit">Edit Profile</button></div>
+  <div class="card" style="display:flex;justify-content:space-around;text-align:center;margin-top:16px"><div><div class="bignum" style="font-size:26px">${myCount()}</div><div class="sub">drains</div></div><div><div class="bignum" style="font-size:26px">${st.surveys.length}</div><div class="sub">surveys</div></div><div><div class="bignum" style="font-size:26px">${fmtLbs(totalLbs())}</div><div class="sub">removed</div></div></div>`
+  :`<div class="grp" style="margin-top:8px"><div class="cell" style="flex-direction:column;align-items:stretch;padding:16px"><div style="font-weight:600">You’re browsing as a guest</div><div class="sub" style="margin:2px 0 12px">Sign up to adopt a drain and log surveys.</div><button class="btn" data-a="signin">Sign In or Sign Up</button></div></div>`}
+  <div class="sh">Settings</div><div class="grp">${u?row('notif',IC('#ff3b30',I.bell),'Notifications',st.notif.mail?'Email':'Off'):''}${row('lang',IC('#007aff',I.globe),'Language','English')}</div>
+  <div class="sh">Help</div><div class="grp">${row('safety',IC('#13764a',I.shield),'How to Clean Safely')}${row('contact',IC('#5856d6',I.mail),'Contact Us')}</div>
+  <div class="sh">About</div><div class="grp">${row('terms',IC('#8e8e93',I.doc),'Terms of Use')}${row('privacy',IC('#8e8e93',I.doc),'Privacy Policy')}${row('a11y',IC('#007aff',I.hand),'Accessibility')}<div class="cell">${IC('#8e8e93',I.info)}<span class="t">Version</span><span class="v">0.4 (prototype)</span></div></div>
+  ${u?`<div class="grp" style="margin-top:32px"><button class="cell center tintc" data-a="logout">Log Out</button></div><div class="grp" style="margin-top:20px"><button class="cell center red" data-a="del">Delete Account</button></div>`:''}
+  </div>`;
+  bind(el,{edit:()=>modal('editprofile'),signin:()=>{pendingAct=null;modal('welcome',{modal:true})},safety:()=>go('safety'),notif:()=>go('notif'),lang:()=>go('lang'),contact:()=>go('contact'),
+    terms:()=>go('legal',{t:'Terms of Use'}),privacy:()=>go('legal',{t:'Privacy Policy'}),a11y:()=>go('legal',{t:'Accessibility'}),
+    logout:()=>actions('You can sign back in with your phone, Apple or Google.',[{t:'Log Out',s:'d',f:()=>{st.lastUser=st.user;st.user=null;st.guest=false;save();closeSheet();refreshDrains();root('welcome')}}]),
+    del:()=>dlg('Delete Account?','This can’t be undone. Your drains will be released and your personal data deleted.',[{t:'Cancel'},{t:'Delete',s:'d',f:()=>{Object.keys(st.mine).forEach(id=>{delete st.mine[id];st.released.push(id)});mail('deleted');Object.assign(st,{user:null,lastUser:null,lastPhone:null,surveys:[],subs:[],reports:[],demoSeeded:false,guest:false});save();closeSheet();refreshDrains();root('welcome');hud('Your account has been deleted')}}])});
+};
+P.editprofile=el=>{
+  const u=st.user;
+  el.innerHTML=`${nav('Edit Profile',{cancel:true,r:{t:'Save',a:'save',bold:1}})}<form class="body" novalidate>
+  <div class="sh">Name</div><div class="grp">${F('first','First name',{req:1,val:u.first})}${F('last','Last name',{req:1,val:u.last})}</div>
+  <div class="sh">Contact</div><div class="grp">${F('email','Email',{req:1,type:'email',val:u.email})}${F('phone','Mobile phone',{req:st.opt.phoneReq||u.provider==='phone',opt:!(st.opt.phoneReq||u.provider==='phone'),type:'tel',pre:'+1',val:u.phone?fmtPhone(u.phone):''})}</div>
+  <div class="sf">Changing your email or phone needs a confirmation code.</div></form>`;
+  maskPhone($('#i-phone',el));
+  bind(el,{save:()=>{const v=i=>val(el,i).trim();let ok=true;const E=(k,m)=>{setErr(el,k,m);if(m)ok=false};const preq=st.opt.phoneReq||u.provider==='phone';
+    E('first',vName(v('first'))?'':'Please enter your first name');E('last',vName(v('last'))?'':'Please enter your last name');E('email',vEmail(v('email'))?'':'Enter a valid email');
+    E('phone',!v('phone')&&!preq?'':vPhone(v('phone'))?'':'Enter a valid US phone number');if(!ok)return;
+    const emailCh=v('email')!==u.email;Object.assign(u,{first:v('first'),last:v('last'),email:v('email')});save();
+    if(v('phone')&&digits(v('phone'))!==(u.phone||''))return go('otp',{phone:digits(v('phone')),mode:'change'});
+    back();tab('profile');hud(emailCh?'Saved. Check your new email for a code.':'Saved')}});
+};
+P.notif=el=>{
+  el.innerHTML=`${nav('Notifications',{back:true,backT:'Profile'})}<div class="body"><div class="grp" style="margin-top:20px">
+  <label class="cell"><span class="t">Email</span><input type="checkbox" class="sw" id="n-mail" ${st.notif.mail?'checked':''}></label>
+  <label class="cell"><span class="t">Push Notifications<div class="sub" style="font-size:13px">Coming soon</div></span><input type="checkbox" class="sw" disabled></label></div>
+  <div class="sf">Reminders, drain available alerts, and survey summaries. Sign-in codes, account changes, and 311 receipts are always sent.</div></div>`;
+  $('#n-mail',el).onchange=e=>{st.notif.mail=e.target.checked;save()};bind(el,{});
+};
+P.lang=el=>{
+  el.innerHTML=`${nav('Language',{back:true,backT:'Profile'})}<div class="body"><div class="grp" style="margin-top:20px">
+  <label class="cell"><input type="radio" class="chk" name="lg" checked><span class="t">English</span>${I.check.replace('<svg','<svg class="ck"')}</label>
+  <div class="cell" style="color:var(--lbl3)"><span class="t">Español</span><span style="font-size:15px">Coming soon</span></div>
+  <div class="cell" style="color:var(--lbl3)"><span class="t">中文</span><span style="font-size:15px">Planned</span></div></div>
+  <div class="sf">By default the app follows your device language.</div></div>`;bind(el,{});
+};
+P.safety=el=>{
+  const T=[['Stay on the sidewalk','Never step into traffic to reach a drain.'],['Go in daylight','Wear bright clothing so drivers can see you.'],['Wear gloves','Use a rake or broom, not your hands.'],['Never lift the grate','Don’t reach inside the drain.'],['Skip it during a storm','Stay away when water is flowing fast.'],['Leave hazards alone','Needles, chemicals, or dead animals: report them to 311.']];
+  el.innerHTML=`${nav('Clean Safely',{back:true,backT:'Profile'})}<div class="body"><div class="grp" style="margin-top:20px">${T.map(t=>`<div class="cell" style="flex-direction:column;align-items:stretch;gap:2px"><span style="font-weight:600">${t[0]}</span><span class="sub">${t[1]}</span></div>`).join('')}</div><div class="sf">Clear the grate and about 10 feet of curb on each side. Final text will come from the program rules.</div></div>`;bind(el,{});
+};
+P.contact=el=>{
+  el.innerHTML=`${nav('Contact Us',{back:true,r:{t:'Send',a:'send',bold:1}})}<form class="body" novalidate><div class="sh">Message</div><div class="grp">${F('msg','How can we help?',{req:1,area:1,max:500})}</div><div class="sf">The support address will be added later.</div></form>`;
+  bind(el,{send:()=>{if(val(el,'msg').trim().length<3)return setErr(el,'msg','Please write a message');back();hud('Message sent (demo)')}});
+};
+P.legal=(el,a)=>{el.innerHTML=`${nav(a.t,{back:true})}<div class="body pad"><p class="sub">Placeholder. The ${esc(a.t)} text will be provided by the program.</p></div>`;bind(el,{})};
+
+/* ---------- prototype panel (not part of the app) ---------- */
+const demo=$('#demo');
+const SCREENS=[['splash','Splash'],['onboarding','Onboarding'],['locprimer','Location'],['welcome','Welcome'],['signup','Sign Up'],['signin','Sign In'],['map','Map'],['mydrains','My Drains'],['profile','Profile']];
+const OPTS=[['offline','No internet connection'],['phoneReq','Phone required (Apple / Google sign-in)'],['aiFail','AI can’t spot a drain in photos'],['race','Next adopt: someone was faster'],['fail311','311 is not responding'],['suspended','Account suspended (on sign-in)']];
+function renderDemoCur(){const c=$('#dcur');if(c)c.textContent=cur||'map'}
+function renderDemo(){
+  demo.innerHTML=`<button class="d close" data-d="close">Close</button>
+  <h2>Prototype panel</h2><div class="note">Not part of the app. Switch states here to review every screen and error. Every reload starts from first launch.</div>
+  <h4>Current screen: <span id="dcur"></span></h4><div class="dm">${SCREENS.map(s=>`<button class="d" data-d="scr" data-v="${s[0]}">${s[1]}</button>`).join('')}</div>
+  <h4>Test data</h4><div class="note">Sign in: <kbd>(415) 555-0123</kbd> opens a demo account with 2 drains and history.<br>Code: any 6 digits. <kbd>000000</kbd> is wrong, <kbd>111111</kbd> is expired.<br>Email starting with <kbd>google@</kbd> on sign-up: “linked to Google”.<br>Profanity in names (also “sh1t”) is rejected.<br>A dark or blurry real photo triggers a warning.</div>
+  <h4>States</h4>${OPTS.map(o=>`<label class="t"><input type="checkbox" data-o="${o[0]}" ${st.opt[o[0]]?'checked':''}>${o[1]}</label>`).join('')}
+  <label class="t">Drain limit per user: <select data-d="limit">${[1,3,10].map(n=>`<option ${st.opt.limit==n?'selected':''}>${n}</option>`).join('')}</select></label>
+  <h4>Days without a survey (first own drain)</h4><div class="dm">${[7,30,60,90].map(n=>`<button class="d" data-d="days" data-v="${n}">${n} days</button>`).join('')}</div>
+  <h4>Subscriptions</h4><div class="dm"><button class="d" data-d="free">Free up a watched drain</button></div>
+  <h4>Emails sent (${st.emails.length})</h4>${st.emails.length?st.emails.map(m=>`<details class="mail"><summary>${esc(m.s)}</summary><p>${esc(m.b)}${m.btn?`\n[${esc(m.btn)}]`:''}</p></details>`).join(''):'<div class="note">None yet. Emails appear after sign-up, adopt, survey and so on.</div>'}
+  <h4>Reset</h4><div class="dm"><button class="d" data-d="reset">Reset prototype (first launch)</button></div>
+  <p class="note" style="margin-top:14px">Map data © OpenStreetMap contributors via Overture Maps. Drains are fictional, placed at intersections. Satellite, location, SMS, Apple / Google sign-in, AI photo check and 311 are simulated. Photos, logo and illustrations are placeholders.</p>`;
+  renderDemoCur();
+}
+demo.addEventListener('change',e=>{const o=e.target.dataset.o;if(o){st.opt[o]=e.target.checked;save();if(o==='offline'){renderMapUI();if(!st.opt.offline&&st.surveys.some(s=>s.pending))setTimeout(()=>sendNow(),900)}}
+  if(e.target.dataset.d==='limit'){st.opt.limit=+e.target.value;save()}});
+demo.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;const a=b.dataset.d;
+  if(a==='close')demo.classList.remove('open');
+  if(a==='scr'){const v=b.dataset.v;demo.classList.remove('open');closeDlg();closeSheet();if(['map','mydrains','profile'].includes(v)){if(!st.user)st.guest=true;tab(v)}else if(v==='splash')boot();else if(['signup','signin'].includes(v)){root('welcome');go(v)}else root(v)}
+  if(a==='days'){const id=Object.keys(st.mine)[0];if(!id)return hud('Adopt a drain first');const m=st.mine[id],n=+b.dataset.v;
+    if(n===7)mail('nudge',{name:m.name});if(n===30)mail('rem30',{name:m.name});if(n===60)mail('rem60',{name:m.name});if(n===90)release(id,'auto');
+    hud(n===90?'Auto-release: email sent':'Reminder email sent')}
+  if(a==='free'){const id=st.subs[0];if(!id)return hud('Tap Notify Me on a blue drain first');st.subs.shift();st.released.push(id);st.taken=st.taken.filter(x=>x!==id);mail('available',{id,addr:byId[id][3]});save();refreshDrains();if(sheet.dataset.id===id)openSheet(id);hud('Drain freed, watcher emailed')}
+  if(a==='reset')dlg('Reset Prototype?','Removes the test account, drains, surveys and emails in this browser.',[{t:'Cancel'},{t:'Reset',s:'d',f:()=>{st=def();save();closeSheet();refreshDrains();renderDemo();boot()}}]);
+});
+$('#demoTab').onclick=()=>demo.classList.add('open');
+
+
+/* ---------- iOS keyboard mock ---------- */
+{
+const kb=$('#kb');let tgt=null,shift=false,mode='';
+const GL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/></svg>';
+const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>';
+const BS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8 5h12a1 1 0 011 1v12a1 1 0 01-1 1H8l-6-7z"/><path d="M11 9l6 6M17 9l-6 6"/></svg>';
+const SH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l8 9h-4.5v8h-7v-8H4z"/></svg>';
+const SHF='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l8 9h-4.5v8h-7v-8H4z"/></svg>';
+function kmode(el){const im=el.getAttribute('inputmode')||'',t=el.type;if(im==='numeric'||im==='tel'||t==='tel')return'num';if(im==='email'||t==='email')return'email';return'text'}
+function render(){
+  if(mode==='num'){const L=['','ABC','DEF','GHI','JKL','MNO','PQRS','TUV','WXYZ'];
+    kb.innerHTML=`<div class="np">${[1,2,3,4,5,6,7,8,9].map((n,i)=>`<button class="k" data-k="${n}">${n}<small>${L[i]||'&nbsp;'}</small></button>`).join('')}<span class="k e"></span><button class="k" data-k="0">0</button><button class="k e" data-k="bs">${BS}</button></div>`;return}
+  const rows=['qwertyuiop','asdfghjkl','zxcvbnm'];const c=ch=>shift?ch.toUpperCase():ch;
+  const isLast=!nextField();
+  kb.innerHTML=`<div class="sug"><span>“${esc(((tgt&&tgt.value)||'').split(/\s/).pop()||'I')}”</span><span>the</span><span>and</span></div>
+  <div class="r">${[...rows[0]].map(ch=>`<button class="k" data-k="${ch}">${c(ch)}</button>`).join('')}</div>
+  <div class="r" style="padding:0 20px">${[...rows[1]].map(ch=>`<button class="k" data-k="${ch}">${c(ch)}</button>`).join('')}</div>
+  <div class="r"><button class="k f" data-k="sh">${shift?SHF:SH}</button><span style="width:8px"></span>${[...rows[2]].map(ch=>`<button class="k" data-k="${ch}">${c(ch)}</button>`).join('')}<span style="width:8px"></span><button class="k f" data-k="bs">${BS}</button></div>
+  <div class="r" style="margin-bottom:0"><button class="k f w" style="width:92px;max-width:none" data-k="123">123</button>${mode==='email'?'<button class="k w" style="width:40px" data-k="@">@</button>':''}<button class="k sp" data-k=" ">space</button>${mode==='email'?'<button class="k w" style="width:40px" data-k=".">.</button>':''}<button class="k ret ${isLast?'':'go'}" data-k="ret">${isLast?'done':'next'}</button></div>
+  <div class="bot">${GL}${MIC}</div>`;
+}
+function nextField(){if(!tgt)return null;const pg=tgt.closest('.page');if(!pg)return null;const all=$$('input.in,textarea.in,#o-code',pg).filter(e=>!e.disabled&&e.offsetParent);const i=all.indexOf(tgt);return all[i+1]||null}
+function show(el){tgt=el;mode=kmode(el);shift=mode==='text'&&!el.value&&el.tagName!=='TEXTAREA'||(mode==='text'&&/(^|[.!?]\s)$/.test(el.value)&&el.tagName==='TEXTAREA'&&!el.value);render();kb.classList.add('on');
+  requestAnimationFrame(()=>{const h=kb.offsetHeight;const pg=el.closest('.page');$$('.page').forEach(p=>p.style.bottom='');if(pg){pg.style.bottom=h+'px';pg.classList.add('kbon')}setTimeout(()=>el.scrollIntoView({block:'nearest',behavior:'smooth'}),260)})}
+function hide(){kb.classList.remove('on');tgt=null;$$('.page').forEach(p=>{p.style.bottom='';p.classList.remove('kbon')})}
+window.__kbHide=hide;
+document.addEventListener('input',e=>{if(e.target===tgt&&mode!=='num'&&shift&&tgt.value&&!/[.!?] $/.test(tgt.value)){shift=false;render()}});
+const isText=e=>e&&(e.matches('textarea.in')||(e.matches('input')&&!/file|checkbox|radio|range/.test(e.type)))&&e.closest('#stack');
+document.addEventListener('focusin',e=>{if(innerWidth<=600)return;if(isText(e.target))show(e.target)});
+document.addEventListener('focusout',e=>{setTimeout(()=>{if(!isText(document.activeElement))hide()},60)});
+kb.addEventListener('pointerdown',e=>{e.preventDefault();const b=e.target.closest('[data-k]');if(!b||!tgt)return;const k=b.dataset.k;
+  const ins=t=>{const st0=tgt.selectionStart??tgt.value.length,en=tgt.selectionEnd??st0;try{tgt.setRangeText(t,st0,en,'end')}catch(_){tgt.value+=t}tgt.dispatchEvent(new Event('input',{bubbles:true}))};
+  if(k==='sh'){shift=!shift;render();return}
+  if(k==='123'){hud('Numbers keyboard (demo)');return}
+  if(k==='bs'){const st0=tgt.selectionStart??tgt.value.length,en=tgt.selectionEnd??st0;try{if(st0===en&&st0>0)tgt.setRangeText('',st0-1,st0,'end');else tgt.setRangeText('',st0,en,'end')}catch(_){tgt.value=tgt.value.slice(0,-1)}tgt.dispatchEvent(new Event('input',{bubbles:true}));return}
+  if(k==='ret'){const n=nextField();if(n)n.focus();else tgt.blur();return}
+  if(tgt.maxLength>0&&tgt.value.length>=tgt.maxLength&&tgt.selectionStart===tgt.selectionEnd)return;
+  ins(shift?k.toUpperCase():k);if(shift){shift=false;render()}else if(mode!=='num'&&k===' '&&/[.!?] $/.test(tgt.value)){shift=true;render()}
+  else if(mode!=='num'){const s0=$('.sug span',kb);if(s0)s0.textContent='“'+(tgt.value.split(/\s/).pop()||'I')+'”'}
+});
+}
+
+/* ---------- boot ---------- */
+const SIZES={m:1179289,d:747699,f:204925};let loaded=null;
+async function getJSON(u,onp){const r=await fetch(u);if(!r.ok)throw new Error(u);if(!r.body)return r.json();const rd=r.body.getReader();const ch=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;onp(n)}return JSON.parse(new TextDecoder().decode(await new Blob(ch).arrayBuffer()))}
+function load(){if(loaded)return loaded;const got={m:0,d:0,f:0};const tot=SIZES.m+SIZES.d+SIZES.f;
+  const up=()=>{const p=$('#pg');if(p)p.style.width=Math.min(100,(got.m+got.d+got.f)/tot*100)+'%'};
+  return loaded=Promise.all([getJSON('map.json',n=>{got.m=n;up()}),getJSON('drains.json',n=>{got.d=n;up()}),getJSON('fonts.json',n=>{got.f=n;up()})]).then(([M,Dr,Fo])=>{D=Dr;D.forEach(d=>byId[d[0]]=d);initMap(M,Fo)});}
+async function boot(){
+  closeSheet();root('splash');const t0=Date.now();
+  try{await load()}catch(e){const p=$('#pg');if(p)p.parentNode.outerHTML='<p style="margin-top:20px">Couldn’t load the map. Please reload.</p>';return}
+  await sleep(Math.max(0,1300-(Date.now()-t0)));
+  if(st.user||st.guest)toMap();else if(!st.onb)root('onboarding');else root('welcome');
+}
+fit();renderDemo();renderMapUI();boot();
+}
+</script>
+</body>
+</html>
